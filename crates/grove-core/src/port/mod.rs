@@ -67,6 +67,8 @@ pub trait GitReader: Send + Sync {
     /// Return the commit OID currently pointed to by `HEAD` (`None` on unborn branches).
     fn head_oid(&self, repo: &RepoHandle) -> Result<Option<CommitId>>;
 
+    fn remote_host(&self, repo: &RepoHandle) -> crate::model::RemoteHost;
+
     /// Enumerate local branches, remote-tracking branches, and tags.
     fn refs(&self, repo: &RepoHandle) -> Result<Vec<Ref>>;
 

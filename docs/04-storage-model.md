@@ -163,6 +163,10 @@ CREATE TABLE blame_cache (
 ) STRICT;
 ```
 
+#### 0003_commit_participants.sql
+
+`commit_cache.participants` stores the additional co-authors and distinct committer as a JSON array of names and emails. A `NULL` value marks an old cache entry for backfilling on the next walk. Avatar images are cached only in memory.
+
 All tables are `STRICT`. Timestamps are always integers: milliseconds for application state, seconds for times that come from git.
 
 ### 3.5 Cache lifecycle
@@ -241,6 +245,7 @@ reopen_tabs = true           # restore the previous tabs at startup
 confirm_discard = true
 
 [git]
+history_avatars = false      # opt in to GitHub avatar requests for History
 fetch_on_open = true
 prune_on_fetch = false
 default_pull = "merge"       # merge | rebase | ff_only

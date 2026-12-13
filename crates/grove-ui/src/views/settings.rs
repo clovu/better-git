@@ -394,6 +394,14 @@ impl Render for Settings {
                     .child(tools)
                     .child(choice(
                         cx,
+                        "history-avatars",
+                        "GitHub avatars in History",
+                        if prefs.git.history_avatars { "On" } else { "Off" }.into(),
+                        |p| p.git.history_avatars = !p.git.history_avatars,
+                    ))
+                    .child("For GitHub and local repositories, send visible participants’ commit emails to GitHub to load avatars.")
+                    .child(choice(
+                        cx,
                         "pull",
                         "Default pull strategy",
                         format!("{:?}", prefs.git.default_pull),

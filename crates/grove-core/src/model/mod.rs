@@ -18,8 +18,8 @@ pub use diff::{
     compute_ruler_marks,
 };
 pub use history::{
-    CachedGraphSnapshot, CommitDetails, CommitSummary, GraphFilter, GraphScopeMode, Ref, RefKind,
-    WalkSpec,
+    CachedGraphSnapshot, CommitDetails, CommitParticipant, CommitSummary, GraphFilter,
+    GraphScopeMode, Ref, RefKind, RemoteHost, WalkSpec,
 };
 pub use oid::CommitId;
 pub use prefs::{

@@ -1,5 +1,6 @@
 //! Window shell, repository sessions, and keyboard action dispatch.
 
+mod avatars;
 mod changes;
 mod composer;
 pub mod diff_pane;
@@ -819,6 +820,7 @@ fn render_main_list_panel(
                 rows.push(render_commit_graph_row(
                     ix,
                     entry,
+                    &sess.remote_host,
                     refs,
                     is_selected,
                     row_height,
@@ -842,6 +844,7 @@ fn render_main_list_panel(
 fn render_commit_graph_row(
     ix: usize,
     entry: &CommitListEntry,
+    host: &grove_core::model::RemoteHost,
     refs: &[Ref],
     is_selected: bool,
     row_height: f32,
@@ -863,10 +866,15 @@ fn render_commit_graph_row(
         .items_center()
         .gap(px(8.))
         .child(
-            metadata(theme)
-                .truncate()
-                .max_w(px(140.))
-                .child(entry.commit.author_name.clone()),
+            h_flex()
+                .min_w_0()
+                .child(avatars::AvatarStack::new(&entry.commit, host))
+                .child(
+                    metadata(theme)
+                        .truncate()
+                        .max_w(px(140.))
+                        .child(entry.commit.author_name.clone()),
+                ),
         )
         .child(
             metadata(theme)
@@ -1590,6 +1598,7 @@ impl GroveShell {
                 sess_for_task.update(cx, |s, cx| {
                     s.head_oid = initial.head_oid;
                     s.refs = initial.refs;
+                    s.remote_host = initial.remote_host;
                     s.rebuild_ref_map();
                     if had_cached || snapshot_fresh {
                         s.entries.clear();

@@ -56,26 +56,19 @@ pub fn render_inspector_pane(
         );
     };
 
-    render_commit_details(
-        details,
-        session.selected_parent_ix,
-        session.selected_file_path.as_deref(),
-        row_height,
-        i18n,
-        theme,
-        callbacks,
-    )
+    render_commit_details(details, session, row_height, i18n, theme, callbacks)
 }
 
 fn render_commit_details(
     details: &CommitDetails,
-    selected_parent_ix: usize,
-    selected_file_path: Option<&str>,
+    session: &RepoTabSession,
     row_height: f32,
     i18n: &I18n,
     theme: &Theme,
     callbacks: InspectorCallbacks,
 ) -> Div {
+    let selected_parent_ix = session.selected_parent_ix;
+    let selected_file_path = session.selected_file_path.as_deref();
     let summary = &details.summary_info;
     let full_sha = summary.id.to_hex();
 
@@ -160,7 +153,15 @@ fn render_commit_details(
         || details.committer_email != summary.author_email;
 
     let header = toolbar(theme)
-        .child(heading(theme).flex_1().child("Commit"))
+        .child(
+            h_flex()
+                .flex_1()
+                .child(super::avatars::AvatarStack::new(
+                    summary,
+                    &session.remote_host,
+                ))
+                .child(heading(theme).child("Commit")),
+        )
         .child(
             metadata(theme)
                 .font_family(theme.typography.mono_font_family.clone())

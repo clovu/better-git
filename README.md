@@ -25,6 +25,8 @@ For partial staging, press `Enter` from the file list to focus the diff. Choose 
 
 Use the File menu or `⌘⇧P` for **Open in Terminal**, **Open in Editor**, **Reveal in Finder** and **Copy Repository Path**. `⌘,` opens Appearance, Git, Diff, Key Bindings and Advanced settings. The macOS application names can also be edited as `git.terminal` and `git.editor` in `settings.toml`. Remote operations are scheduled for M3.
 
+**Settings → Git → GitHub avatars in History** is off by default. When enabled for GitHub repositories or repositories without a remote, Grove looks up visible authors, co-authors and committers using their commit email or GitHub noreply ID. The list and inspector share an in-memory cache, including failed lookups, until Grove quits.
+
 Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Application Support/Grove/`. Restart Grove after editing. Later entries take precedence in the same context, `null` unbinds a key, and an invalid file leaves defaults in place. For example:
 
 ```json

@@ -60,6 +60,7 @@ pub struct RepoTabSession {
     pub ui_state: RepoUiState,
     pub head_oid: Option<CommitId>,
     pub refs: Vec<Ref>,
+    pub remote_host: grove_core::model::RemoteHost,
     pub refs_by_oid: HashMap<CommitId, Vec<Ref>>,
     pub collapsed_sections: HashSet<RefSection>,
     pub filter: GraphFilter,
@@ -250,6 +251,7 @@ impl RepoTabSession {
             ui_state,
             head_oid: None,
             refs: Vec::new(),
+            remote_host: Default::default(),
             refs_by_oid: HashMap::new(),
             collapsed_sections: HashSet::new(),
             filter: GraphFilter {

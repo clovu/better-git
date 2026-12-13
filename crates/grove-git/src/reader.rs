@@ -9,9 +9,10 @@ use git2::{
 };
 use grove_core::model::{
     Change, ChangeGroup, ChangedFile, ChangesSnapshot, CommitBase, CommitDetails, CommitId,
-    CommitSummary, Diff, DiffHunkSummary, DiffScopePreference, DiffSpec, DiffTarget,
-    FileChangeKind, FileDiff, FileSpecialHint, GraphScopeMode, Ref, RefKind, RepoHandle,
-    RulerMarkKind, StagedEntry, UndoTarget, WalkSpec, WhitespaceMode, compute_ruler_marks,
+    CommitParticipant, CommitSummary, Diff, DiffHunkSummary, DiffScopePreference, DiffSpec,
+    DiffTarget, FileChangeKind, FileDiff, FileSpecialHint, GraphScopeMode, Ref, RefKind,
+    RemoteHost, RepoHandle, RulerMarkKind, StagedEntry, UndoTarget, WalkSpec, WhitespaceMode,
+    compute_ruler_marks,
 };
 use grove_core::port::GitReader;
 use grove_core::{Error, Result};
@@ -171,6 +172,24 @@ impl GitReader for Git2Reader {
             }
             Err(err) => Err(git_err("resolve HEAD", err)),
         }
+    }
+
+    fn remote_host(&self, handle: &RepoHandle) -> RemoteHost {
+        let Ok(repo) = open_repo(handle) else {
+            return RemoteHost::Unknown;
+        };
+        let Ok(remotes) = repo.remotes() else {
+            return RemoteHost::Unknown;
+        };
+        if remotes.is_empty() {
+            return RemoteHost::Local;
+        }
+        repo.find_remote("origin")
+            .ok()
+            .or_else(|| repo.find_remote(remotes.get(0).ok()??).ok())
+            .and_then(|remote| remote.url().ok().and_then(parse_remote_host))
+            .map(RemoteHost::Hosted)
+            .unwrap_or_default()
     }
 
     fn refs(&self, repo: &RepoHandle) -> Result<Vec<Ref>> {
@@ -924,6 +943,60 @@ fn commit_id_to_oid(id: &CommitId) -> Result<Oid> {
     Oid::from_bytes(id.as_bytes()).map_err(|err| git_err("convert CommitId to git2::Oid", err))
 }
 
+fn parse_remote_host(remote: &str) -> Option<String> {
+    if remote.contains("://") {
+        return url::Url::parse(remote)
+            .ok()?
+            .host_str()
+            .map(str::to_ascii_lowercase);
+    }
+    // SCP-style SSH: [user@]host:owner/repo.git
+    let (authority, _) = remote.split_once(':')?;
+    if authority.contains('/') {
+        return None;
+    }
+    Some(authority.rsplit('@').next()?.to_ascii_lowercase())
+}
+
+fn other_participants(commit: &Commit<'_>, author_email: &str) -> Vec<CommitParticipant> {
+    let mut others = Vec::<CommitParticipant>::new();
+    let mut add = |name: &str, email: &str| {
+        let email = email.trim();
+        if email.eq_ignore_ascii_case(author_email.trim())
+            || others.iter().any(|p| p.email.eq_ignore_ascii_case(email))
+        {
+            return;
+        }
+        others.push(CommitParticipant {
+            name: name.trim().into(),
+            email: email.into(),
+        });
+    };
+    // Parse only actual trailers, not attribution examples in the message body.
+    if commit.message_bytes().contains(&b'<')
+        && let Ok(trailers) = git2::message_trailers_bytes(commit.message_bytes())
+    {
+        for (key, value) in trailers.iter() {
+            if key.eq_ignore_ascii_case(b"Co-authored-by")
+                && let Ok(value) = std::str::from_utf8(value)
+                && let Some((name, email)) = value
+                    .trim()
+                    .strip_suffix('>')
+                    .and_then(|v| v.rsplit_once('<'))
+                && !email.trim().is_empty()
+            {
+                add(name, email);
+            }
+        }
+    }
+    let committer = commit.committer();
+    add(
+        &String::from_utf8_lossy(committer.name_bytes()),
+        &String::from_utf8_lossy(committer.email_bytes()),
+    );
+    others
+}
+
 fn commit_to_summary(commit: &Commit<'_>) -> Result<CommitSummary> {
     let id = oid_to_commit_id(commit.id())?;
     let parents = commit
@@ -944,6 +1017,7 @@ fn commit_to_summary(commit: &Commit<'_>) -> Result<CommitSummary> {
         id,
         parents,
         author_name,
+        other_participants: other_participants(commit, &author_email),
         author_email,
         author_time,
         committer_time,
@@ -1072,6 +1146,55 @@ mod tests {
             "git {:?} failed: {}",
             args,
             String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn history_participants_and_remote_host() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        run_git(root, &["init", "-b", "main"]);
+        run_git(
+            root,
+            &[
+                "commit",
+                "--allow-empty",
+                "--author",
+                "Bob <bob@example.com>",
+                "-m",
+                "Example\n\nCo-authored-by: Not a trailer <skip@example.com>\n\nSome body text.\n\nCo-authored-by: Carol <carol@example.com>\nco-authored-by: Alias <BOB@EXAMPLE.COM>\nCo-authored-by: Alias <CAROL@example.com>\nSigned-off-by: Dave <dave@example.com>",
+            ],
+        );
+        let handle = SystemGitEnvironment.discover_repo(root).unwrap();
+        let reader = Git2Reader;
+        let head = reader.head_oid(&handle).unwrap().unwrap();
+        let summary = reader.commit_details(&handle, &head).unwrap().summary_info;
+        assert_eq!(summary.author_name, "Bob");
+        assert_eq!(
+            summary
+                .other_participants
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Carol", "Alice"]
+        );
+        assert_eq!(reader.remote_host(&handle), RemoteHost::Local);
+        run_git(
+            root,
+            &["remote", "add", "upstream", "https://example.org/o/r.git"],
+        );
+        assert_eq!(
+            reader.remote_host(&handle),
+            RemoteHost::Hosted("example.org".into())
+        );
+        run_git(root, &["remote", "add", "origin", "git@GitHub.com:o/r.git"]);
+        assert_eq!(
+            reader.remote_host(&handle),
+            RemoteHost::Hosted("github.com".into())
+        );
+        assert_eq!(
+            parse_remote_host("ssh://git@github.com:22/o/r.git").as_deref(),
+            Some("github.com")
         );
     }
 

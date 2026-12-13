@@ -596,9 +596,9 @@ impl HistoryCacheStore for SqliteStore {
                     placeholders.push('?');
                 }
                 let sql = format!(
-                    "SELECT oid, parents, author_name, author_email, author_time, committer_time, summary
+                    "SELECT oid, parents, author_name, author_email, participants, author_time, committer_time, summary
                      FROM commit_cache
-                     WHERE repo_id = ? AND oid IN ({placeholders})"
+                     WHERE repo_id = ? AND participants IS NOT NULL AND oid IN ({placeholders})"
                 );
 
                 let mut query = sqlx::query(AssertSqlSafe(sql)).bind(repo_id);
@@ -621,6 +621,12 @@ impl HistoryCacheStore for SqliteStore {
                         parents,
                         author_name: row.try_get("author_name").map_err(map_sqlx_err)?,
                         author_email: row.try_get("author_email").map_err(map_sqlx_err)?,
+                        other_participants: serde_json::from_str(
+                            row.try_get("participants").map_err(map_sqlx_err)?,
+                        )
+                        .map_err(|e| Error::Storage {
+                            message: e.to_string(),
+                        })?,
                         author_time: row.try_get("author_time").map_err(map_sqlx_err)?,
                         committer_time: row.try_get("committer_time").map_err(map_sqlx_err)?,
                         summary: row.try_get("summary").map_err(map_sqlx_err)?,
@@ -654,10 +660,10 @@ impl HistoryCacheStore for SqliteStore {
                     let parents_blob = encode_oid_list(&c.parents);
                     sqlx::query(
                         "INSERT INTO commit_cache
-                         (repo_id, oid, parents, author_name, author_email, author_time, committer_time, summary, walk_epoch)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                         (repo_id, oid, parents, author_name, author_email, author_time, committer_time, summary, walk_epoch, participants)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                          ON CONFLICT(repo_id, oid) DO UPDATE SET
-                           walk_epoch = excluded.walk_epoch",
+                           participants = excluded.participants, walk_epoch = excluded.walk_epoch",
                     )
                     .bind(repo_id)
                     .bind(c.id.as_bytes())
@@ -668,6 +674,7 @@ impl HistoryCacheStore for SqliteStore {
                     .bind(c.committer_time)
                     .bind(&c.summary)
                     .bind(walk_epoch)
+                    .bind(serde_json::to_string(&c.other_participants).map_err(|e| Error::Storage { message: e.to_string() })?)
                     .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx_err)?;
@@ -879,6 +886,10 @@ mod tests {
                 parents: vec![c_root],
                 author_name: "Alice".to_string(),
                 author_email: "alice@example.com".to_string(),
+                other_participants: vec![grove_core::model::CommitParticipant {
+                    name: "Bob".into(),
+                    email: "bob@example.com".into(),
+                }],
                 author_time: 200,
                 committer_time: 200,
                 summary: "Tip commit".to_string(),
@@ -888,6 +899,7 @@ mod tests {
                 parents: Vec::new(),
                 author_name: "Alice".to_string(),
                 author_email: "alice@example.com".to_string(),
+                other_participants: vec![],
                 author_time: 100,
                 committer_time: 100,
                 summary: "Initial commit".to_string(),
@@ -913,6 +925,26 @@ mod tests {
             .load_cached_commits(rec.id, &loaded_snap.oids)
             .unwrap();
         assert_eq!(loaded_commits, commits);
+
+        // 0002 entries have no participant metadata. Force a walk, then check
+        // that its upsert backfills even previously cached immutable OIDs.
+        smol::block_on(
+            sqlx::query("UPDATE commit_cache SET participants = NULL").execute(store.writer.pool()),
+        )
+        .unwrap();
+        assert!(
+            store
+                .load_cached_commits(rec.id, &loaded_snap.oids)
+                .unwrap()
+                .is_empty()
+        );
+        store.upsert_cached_commits(rec.id, &commits, 11).unwrap();
+        assert_eq!(
+            store
+                .load_cached_commits(rec.id, &loaded_snap.oids)
+                .unwrap(),
+            commits
+        );
 
         // Removing repo cascades to caches
         store.remove_recent_repo(rec.id).unwrap();

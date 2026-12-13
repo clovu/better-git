@@ -7,7 +7,7 @@ use crate::error::Result;
 use crate::graph::{GraphLayoutEngine, GraphRow};
 use crate::model::{
     CachedGraphSnapshot, CommitDetails, CommitId, CommitSummary, Diff, DiffSpec, GraphFilter, Ref,
-    RepoHandle, WalkSpec,
+    RemoteHost, RepoHandle, WalkSpec,
 };
 use crate::port::{GitReader, HistoryCacheStore};
 use crate::service::repo::unix_millis_now;
@@ -17,6 +17,7 @@ use crate::service::repo::unix_millis_now;
 pub struct InitialHistoryState {
     pub head_oid: Option<CommitId>,
     pub refs: Vec<Ref>,
+    pub remote_host: RemoteHost,
     pub fingerprint: Vec<u8>,
     /// True when `graph_snapshot`'s fingerprint matched current refs + filter.
     pub snapshot_fresh: bool,
@@ -77,6 +78,7 @@ impl HistoryService {
         }
 
         Ok(InitialHistoryState {
+            remote_host: self.reader.remote_host(handle),
             head_oid,
             refs,
             fingerprint,

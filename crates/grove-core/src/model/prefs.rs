@@ -85,6 +85,7 @@ pub enum PullStrategy {
 pub struct GitPreferences {
     pub editor: String,
     pub terminal: String,
+    pub history_avatars: bool,
     pub fetch_on_open: bool,
     pub prune_on_fetch: bool,
     pub default_pull: PullStrategy,
@@ -96,6 +97,7 @@ impl Default for GitPreferences {
         Self {
             editor: "Visual Studio Code".into(),
             terminal: "Terminal".into(),
+            history_avatars: false,
             fetch_on_open: true,
             prune_on_fetch: false,
             default_pull: PullStrategy::Merge,

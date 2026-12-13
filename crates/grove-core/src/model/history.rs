@@ -154,6 +154,21 @@ impl Default for WalkSpec {
     }
 }
 
+/// Only the host is needed to select an avatar provider, never the remote URL.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum RemoteHost {
+    Local,
+    Hosted(String),
+    #[default]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitParticipant {
+    pub name: String,
+    pub email: String,
+}
+
 /// Lightweight commit metadata needed for the virtualized commit graph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommitSummary {
@@ -161,6 +176,9 @@ pub struct CommitSummary {
     pub parents: Vec<CommitId>,
     pub author_name: String,
     pub author_email: String,
+    /// Co-authors and a distinct committer, excluding the primary author.
+    #[serde(default)]
+    pub other_participants: Vec<CommitParticipant>,
     /// Unix timestamp in seconds.
     pub author_time: i64,
     /// Unix timestamp in seconds.

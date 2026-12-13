@@ -165,6 +165,7 @@ fn write_preferences_into_doc(doc: &mut DocumentMut, prefs: &Preferences) {
         let t = ensure_table(doc, "git");
         t["editor"] = value(prefs.git.editor.as_str());
         t["terminal"] = value(prefs.git.terminal.as_str());
+        t["history_avatars"] = value(prefs.git.history_avatars);
         t["fetch_on_open"] = value(prefs.git.fetch_on_open);
         t["prune_on_fetch"] = value(prefs.git.prune_on_fetch);
         t["default_pull"] = value(serialize_enum_str(&prefs.git.default_pull));
@@ -253,6 +254,7 @@ some_toggle = 42\n";
         updated.appearance.density = UiDensity::Compact;
         updated.git.editor = "Zed".into();
         updated.git.terminal = "iTerm".into();
+        updated.git.history_avatars = true;
         updated.diff.context_lines = 10;
         updated.advanced.log_level = "warn".into();
         updated.general.reopen_tabs = false;
