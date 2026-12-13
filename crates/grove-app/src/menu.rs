@@ -2,10 +2,13 @@
 
 use gpui_kit::{App, Menu, MenuItem, SystemMenuType};
 use grove_ui::keymap::{
-    FocusArea1, FocusArea2, FocusArea3, FocusArea4, FocusArea5, OpenSettings, Quit,
-    SetDensityComfortable, SetDensityCompact, SetThemeDark, SetThemeLight, SetThemeSystem,
-    ShowCommandPalette, ShowShortcuts, SwitchToChanges, SwitchToHistory, ToggleBottomDock,
-    ToggleLeftDock, ToggleRightDock, ToggleTranslucency, ZoomIn, ZoomOut, ZoomReset,
+    CloseRepositoryTab, CopyCommitSha, FocusArea1, FocusArea2, FocusArea3, FocusArea4, FocusArea5,
+    FocusRefFilter, NextHunk, NextRepositoryTab, OpenRepository, OpenSettings, PreviousHunk,
+    PreviousRepositoryTab, Quit, RefreshRepository, RevealInFinder, SetDensityComfortable,
+    SetDensityCompact, SetThemeDark, SetThemeLight, SetThemeSystem, ShowCommandPalette,
+    ShowShortcuts, ShowWelcome, SwitchToChanges, SwitchToHistory, ToggleBottomDock, ToggleDiffMode,
+    ToggleFirstParent, ToggleIgnoreWhitespace, ToggleLeftDock, ToggleRemoteRefs, ToggleRightDock,
+    ToggleTranslucency, ZoomIn, ZoomOut, ZoomReset,
 };
 
 /// Install Grove's native application menu bar.
@@ -19,6 +22,41 @@ pub fn install_menus(cx: &mut App) {
                 MenuItem::os_submenu("Services", SystemMenuType::Services),
                 MenuItem::separator(),
                 MenuItem::action("Quit Grove", Quit),
+            ],
+            disabled: false,
+        },
+        Menu {
+            name: "File".into(),
+            items: vec![
+                MenuItem::action("Open Repository…", OpenRepository),
+                MenuItem::action("Welcome Screen", ShowWelcome),
+                MenuItem::separator(),
+                MenuItem::action("Reveal in Finder", RevealInFinder),
+                MenuItem::action("Open in Terminal", grove_ui::keymap::OpenTerminal),
+                MenuItem::action("Open in Editor", grove_ui::keymap::OpenEditor),
+                MenuItem::action("Copy Repository Path", grove_ui::keymap::CopyRepoPath),
+                MenuItem::action("Edit .gitignore…", grove_ui::keymap::EditIgnore),
+                MenuItem::action("Refresh Repository", RefreshRepository),
+                MenuItem::separator(),
+                MenuItem::action("Next Repository Tab", NextRepositoryTab),
+                MenuItem::action("Previous Repository Tab", PreviousRepositoryTab),
+                MenuItem::action("Close Repository Tab", CloseRepositoryTab),
+            ],
+            disabled: false,
+        },
+        Menu {
+            name: "History".into(),
+            items: vec![
+                MenuItem::action("Filter Sidebar References", FocusRefFilter),
+                MenuItem::action("Toggle First-Parent History", ToggleFirstParent),
+                MenuItem::action("Toggle Remote Branches", ToggleRemoteRefs),
+                MenuItem::separator(),
+                MenuItem::action("Copy Selected Commit SHA", CopyCommitSha),
+                MenuItem::separator(),
+                MenuItem::action("Toggle Side-by-Side / Unified Diff", ToggleDiffMode),
+                MenuItem::action("Toggle Ignore Whitespace", ToggleIgnoreWhitespace),
+                MenuItem::action("Next Diff Change", NextHunk),
+                MenuItem::action("Previous Diff Change", PreviousHunk),
             ],
             disabled: false,
         },

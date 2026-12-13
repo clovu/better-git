@@ -44,10 +44,11 @@ grove-theme = { path = "crates/grove-theme" }
 grove-ui = { path = "crates/grove-ui" }
 
 # UI (single GPUI facade across the workspace)
-gpui-kit = { version = "=0.13.0" }
+gpui-kit = { version = "=0.13.0", features = ["syntect"] }
 
 # Git & storage
 git2 = { version = "0.21.0", default-features = false }
+notify = "9.0.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 smol = "2.0.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-smol", "sqlite", "migrate", "macros"] }
@@ -56,6 +57,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-smol"
 anyhow = "1.0.105"
 directories = "6.0.0"
 nucleo = "0.5.0"
+regex = "1.13.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"

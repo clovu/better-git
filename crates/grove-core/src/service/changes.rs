@@ -1,0 +1,150 @@
+//! Working tree and index use cases.
+use std::sync::Arc;
+
+use crate::Result;
+use crate::event::EventSink;
+use crate::model::{
+    Change, ChangesSnapshot, DEFAULT_MAX_DIFF_FILE_BYTES, Diff, DiffScopePreference, DiffSpec,
+    DiffTarget, RepoHandle, UndoTarget, WhitespaceMode,
+};
+use crate::model::{CommitBase, WorktreeStamp};
+use crate::op::{CommitRequest, DiscardRequest, Operation, StageSelection};
+use crate::port::{GitReader, GitWriter};
+
+#[derive(Clone)]
+pub struct ChangesService {
+    reader: Arc<dyn GitReader>,
+    writer: Arc<dyn GitWriter>,
+}
+
+impl ChangesService {
+    pub fn new(reader: Arc<dyn GitReader>, writer: Arc<dyn GitWriter>) -> Self {
+        Self { reader, writer }
+    }
+
+    pub fn status(&self, repo: &RepoHandle) -> Result<Vec<Change>> {
+        self.reader.status(repo)
+    }
+
+    pub fn snapshot(&self, repo: &RepoHandle) -> Result<ChangesSnapshot> {
+        self.reader.changes(repo)
+    }
+
+    pub fn discard(
+        &self,
+        repo: &RepoHandle,
+        request: DiscardRequest,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::Discard(Box::new(request)), sink)
+    }
+
+    pub fn undo_commit(
+        &self,
+        repo: &RepoHandle,
+        target: UndoTarget,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::UndoCommit(target), sink)
+    }
+
+    pub fn commit(
+        &self,
+        repo: &RepoHandle,
+        request: CommitRequest,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer.execute(repo, &Operation::Commit(request), sink)
+    }
+
+    pub fn preview(
+        &self,
+        repo: &RepoHandle,
+        file: &Change,
+        scope: DiffScopePreference,
+        context_lines: u32,
+        whitespace: WhitespaceMode,
+        force_large_files: bool,
+    ) -> Result<Diff> {
+        self.reader.diff(
+            repo,
+            &DiffSpec {
+                target: DiffTarget::Changes {
+                    scope,
+                    path: file.path.clone(),
+                    old_path: file.old_path.clone(),
+                },
+                context_lines,
+                whitespace,
+                max_file_bytes: DEFAULT_MAX_DIFF_FILE_BYTES,
+                force_large_files,
+            },
+        )
+    }
+
+    pub fn stage_selection(
+        &self,
+        repo: &RepoHandle,
+        request: StageSelection,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::StageSelection(request), sink)
+    }
+
+    pub fn toggle_stage(
+        &self,
+        repo: &RepoHandle,
+        file: Change,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.toggle_files(repo, vec![file], sink)
+    }
+    pub fn toggle_files(
+        &self,
+        repo: &RepoHandle,
+        files: Vec<Change>,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::ToggleStage(files), sink)
+    }
+    pub fn review_files(
+        &self,
+        repo: &RepoHandle,
+        files: Vec<Change>,
+    ) -> Result<Vec<(Change, WorktreeStamp)>> {
+        files
+            .into_iter()
+            .map(|f| self.reader.stamp(repo, &f).map(|s| (f, s)))
+            .collect()
+    }
+    pub fn discard_files(
+        &self,
+        repo: &RepoHandle,
+        base: CommitBase,
+        files: Vec<(Change, WorktreeStamp)>,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::DiscardFiles(base, files), sink)
+    }
+    pub fn messages(&self, repo: &RepoHandle, template: bool) -> Result<Vec<String>> {
+        self.reader.messages(repo, template)
+    }
+    pub fn ignore_text(&self, repo: &RepoHandle) -> Result<Option<String>> {
+        self.reader.ignore_text(repo)
+    }
+    pub fn save_ignore(
+        &self,
+        repo: &RepoHandle,
+        original: Option<String>,
+        text: String,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::SaveIgnore { original, text }, sink)
+    }
+}

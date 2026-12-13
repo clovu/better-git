@@ -163,6 +163,8 @@ fn write_preferences_into_doc(doc: &mut DocumentMut, prefs: &Preferences) {
     }
     {
         let t = ensure_table(doc, "git");
+        t["editor"] = value(prefs.git.editor.as_str());
+        t["terminal"] = value(prefs.git.terminal.as_str());
         t["fetch_on_open"] = value(prefs.git.fetch_on_open);
         t["prune_on_fetch"] = value(prefs.git.prune_on_fetch);
         t["default_pull"] = value(serialize_enum_str(&prefs.git.default_pull));
@@ -249,7 +251,13 @@ some_toggle = 42\n";
         let mut updated = loaded.preferences;
         updated.appearance.mode = AppearanceMode::Dark;
         updated.appearance.density = UiDensity::Compact;
+        updated.git.editor = "Zed".into();
+        updated.git.terminal = "iTerm".into();
+        updated.diff.context_lines = 10;
+        updated.advanced.log_level = "warn".into();
+        updated.general.reopen_tabs = false;
         store.save(&updated).unwrap();
+        assert_eq!(store.load().unwrap().preferences, updated);
 
         let saved_text = fs::read_to_string(&path).unwrap();
         assert!(saved_text.contains("# User header comment"));

@@ -37,24 +37,32 @@ fn main() -> ExitCode {
             .map(|v| v.to_string())
             .unwrap_or_else(|| "not-found".to_string());
         println!(
-            "Grove v{} (themes: {}, git: {}, startup_prep_ms: {})",
+            "Grove v{} (themes: {}, git: {}, recent_repos: {}, startup_prep_ms: {})",
             env!("CARGO_PKG_VERSION"),
             boot.theme_set.len(),
             git_label,
+            boot.recent_repos.len(),
             startup_instant.elapsed().as_millis()
         );
         return ExitCode::SUCCESS;
     }
+
+    let cli_repo_path = cli_args.repo_path;
 
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
 
-            let state = boot.into_app_state(Appearance::Light);
+            let state = boot.into_app_state(Appearance::Light, cli_repo_path.clone());
             cx.set_global(state);
 
             bind_default_keys(cx);
+            let path = grove_ui::AppState::global(cx).keymap_path.clone();
+            if let Err(error) = grove_ui::keymap::bind_user_keys(&path, cx) {
+                tracing::warn!(%error,"using default keyboard shortcuts");
+                cx.global_mut::<grove_ui::AppState>().keymap_error = Some(error);
+            }
             menu::install_menus(cx);
             cx.on_action(|_: &Quit, cx| cx.quit());
 

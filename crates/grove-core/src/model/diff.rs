@@ -74,6 +74,12 @@ impl From<IgnoreWhitespace> for WhitespaceMode {
 /// What revision(s) to diff (`FR-HIST-04`, extensible in M2 for `FR-DIFF-07`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiffTarget {
+    /// A selected file; include the source of a rename in the path filter.
+    Changes {
+        scope: super::DiffScopePreference,
+        path: String,
+        old_path: Option<String>,
+    },
     /// Diff a commit against its specified parent (or empty tree for root commits),
     /// optionally restricted to a single file path.
     Commit {
@@ -176,6 +182,9 @@ pub struct FileDiff {
 /// Complete diff output across one or more files.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Diff {
+    /// Ephemeral guard for destructive operations on a single unstaged file.
+    #[serde(skip)]
+    pub worktree: Option<super::WorktreeStamp>,
     pub files: Vec<FileDiff>,
     pub total_additions: u32,
     pub total_deletions: u32,

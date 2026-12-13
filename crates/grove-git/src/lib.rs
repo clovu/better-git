@@ -3,7 +3,14 @@
 //! Provides host `git` version detection (`NFR-REL-03`), repository discovery,
 //! and structured read-only queries (`Git2Reader`) backed by `git2`.
 
+mod discard;
+mod partial;
 pub mod reader;
+mod texts;
+mod watcher;
+mod writer;
+pub use watcher::NotifyWatcher;
+pub use writer::CliWriter;
 
 use std::path::Path;
 use std::process::Command;

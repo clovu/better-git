@@ -1,15 +1,22 @@
 //! Command registry bridging `grove_core::model::CommandDescriptor` with GPUI `Action`s
 //! (`docs/02-architecture.md` §4.5, `FR-SEARCH-01`).
 
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
 use gpui_kit::Action;
 use grove_core::I18n;
-use grove_core::model::{CommandCategory, CommandDescriptor};
+use grove_core::model::{CommandCategory, CommandDescriptor, CommandUsage};
+use grove_core::service::command_frecency_bonus;
 
 use crate::keymap::{
-    FocusArea1, FocusArea2, FocusArea3, FocusArea4, FocusArea5, OpenSettings,
-    SetDensityComfortable, SetDensityCompact, SetThemeDark, SetThemeLight, SetThemeSystem,
-    ShowCommandPalette, ShowShortcuts, SwitchToChanges, SwitchToHistory, ToggleBottomDock,
-    ToggleLeftDock, ToggleRightDock, ToggleTranslucency, ZoomIn, ZoomOut, ZoomReset,
+    CloseRepositoryTab, CopyCommitSha, FocusArea1, FocusArea2, FocusArea3, FocusArea4, FocusArea5,
+    FocusComposer, FocusRefFilter, NextHunk, NextRepositoryTab, OpenRepository, OpenSettings,
+    PreviousHunk, PreviousRepositoryTab, RefreshRepository, RevealInFinder, SetDensityComfortable,
+    SetDensityCompact, SetThemeDark, SetThemeLight, SetThemeSystem, ShowCommandPalette,
+    ShowShortcuts, ShowWelcome, SwitchToChanges, SwitchToHistory, ToggleBottomDock, ToggleDiffMode,
+    ToggleFirstParent, ToggleIgnoreWhitespace, ToggleLeftDock, ToggleRemoteRefs, ToggleRightDock,
+    ToggleTranslucency, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::util::fuzzy::{FuzzyMatch, fuzzy_filter_candidates};
 
@@ -40,6 +47,219 @@ impl CommandRegistry {
     pub fn new() -> Self {
         let commands = vec![
             cmd(
+                "repo.terminal",
+                "repo.terminal",
+                CommandCategory::Repository,
+                &["OpenTerminal"],
+                || Box::new(crate::keymap::OpenTerminal),
+            ),
+            cmd(
+                "repo.editor",
+                "repo.editor",
+                CommandCategory::Repository,
+                &["OpenEditor"],
+                || Box::new(crate::keymap::OpenEditor),
+            ),
+            cmd(
+                "repo.path",
+                "repo.path",
+                CommandCategory::Repository,
+                &["CopyRepoPath"],
+                || Box::new(crate::keymap::CopyRepoPath),
+            ),
+            cmd(
+                "repo.ignore",
+                "repo.ignore",
+                CommandCategory::Repository,
+                &["EditIgnore"],
+                || Box::new(crate::keymap::EditIgnore),
+            ),
+            cmd(
+                "changes.ignore",
+                "changes.ignore",
+                CommandCategory::Workspace,
+                &["IgnoreSelected"],
+                || Box::new(crate::keymap::IgnoreSelected),
+            ),
+            cmd(
+                "changes.toggle_tree",
+                "changes.toggle_tree",
+                CommandCategory::Workspace,
+                &["ToggleFileTree"],
+                || Box::new(crate::keymap::ToggleFileTree),
+            ),
+            cmd(
+                "composer.template",
+                "composer.template",
+                CommandCategory::Workspace,
+                &["LoadTemplate"],
+                || Box::new(crate::keymap::LoadTemplate),
+            ),
+            cmd(
+                "composer.recent",
+                "composer.recent",
+                CommandCategory::Workspace,
+                &["RecentMessages"],
+                || Box::new(crate::keymap::RecentMessages),
+            ),
+            cmd(
+                "changes.stage_files",
+                "changes.stage_files",
+                CommandCategory::Workspace,
+                &["ToggleFileStaging"],
+                || Box::new(crate::keymap::ToggleFileStaging),
+            ),
+            cmd(
+                "changes.partial_action",
+                "changes.partial_action",
+                CommandCategory::Workspace,
+                &["TogglePartialStaging"],
+                || Box::new(crate::keymap::TogglePartialStaging),
+            ),
+            cmd(
+                "changes.discard_files",
+                "changes.discard_files",
+                CommandCategory::Workspace,
+                &["DiscardFile"],
+                || Box::new(crate::keymap::DiscardFile),
+            ),
+            cmd(
+                "changes.discard_lines",
+                "changes.discard_lines",
+                CommandCategory::Workspace,
+                &["DiscardSelection"],
+                || Box::new(crate::keymap::DiscardSelection),
+            ),
+            cmd(
+                "changes.undo_commit",
+                "changes.undo_commit",
+                CommandCategory::Workspace,
+                &["UndoLastCommit"],
+                || Box::new(crate::keymap::UndoLastCommit),
+            ),
+            cmd(
+                "changes.submit",
+                "changes.submit",
+                CommandCategory::Workspace,
+                &["SubmitCommit"],
+                || Box::new(crate::keymap::SubmitCommit),
+            ),
+            cmd(
+                "changes.amend",
+                "changes.amend",
+                CommandCategory::Workspace,
+                &["ToggleAmend"],
+                || Box::new(crate::keymap::ToggleAmend),
+            ),
+            // Repository
+            cmd(
+                "repo.open",
+                "cmd.open_repo",
+                CommandCategory::Repository,
+                &["open", "repository", "folder", "project", "repo"],
+                || Box::new(OpenRepository),
+            ),
+            cmd(
+                "repo.close_tab",
+                "cmd.close_repo_tab",
+                CommandCategory::Repository,
+                &["close", "tab", "repository", "repo"],
+                || Box::new(CloseRepositoryTab),
+            ),
+            cmd(
+                "repo.welcome",
+                "cmd.show_welcome",
+                CommandCategory::Repository,
+                &["welcome", "recent", "repositories", "home"],
+                || Box::new(ShowWelcome),
+            ),
+            cmd(
+                "repo.next_tab",
+                "cmd.next_repo_tab",
+                CommandCategory::Repository,
+                &["next", "tab", "switch", "repository"],
+                || Box::new(NextRepositoryTab),
+            ),
+            cmd(
+                "repo.prev_tab",
+                "cmd.prev_repo_tab",
+                CommandCategory::Repository,
+                &["previous", "tab", "switch", "repository"],
+                || Box::new(PreviousRepositoryTab),
+            ),
+            cmd(
+                "repo.refresh",
+                "cmd.refresh_repo",
+                CommandCategory::Repository,
+                &["refresh", "reload", "history", "refs"],
+                || Box::new(RefreshRepository),
+            ),
+            cmd(
+                "repo.reveal_in_finder",
+                "cmd.reveal_in_finder",
+                CommandCategory::Repository,
+                &["reveal", "finder", "folder", "explore", "disk"],
+                || Box::new(RevealInFinder),
+            ),
+            // History & Diff navigation
+            cmd(
+                "history.filter_refs",
+                "cmd.focus_ref_filter",
+                CommandCategory::Navigation,
+                &["filter", "search", "branch", "tag", "refs", "sidebar"],
+                || Box::new(FocusRefFilter),
+            ),
+            cmd(
+                "history.toggle_first_parent",
+                "cmd.toggle_first_parent",
+                CommandCategory::Navigation,
+                &["first", "parent", "mainline", "linear", "graph"],
+                || Box::new(ToggleFirstParent),
+            ),
+            cmd(
+                "history.toggle_remotes",
+                "cmd.toggle_remote_refs",
+                CommandCategory::Navigation,
+                &["remote", "branches", "origin", "hide", "show", "graph"],
+                || Box::new(ToggleRemoteRefs),
+            ),
+            cmd(
+                "history.copy_sha",
+                "cmd.copy_commit_sha",
+                CommandCategory::Navigation,
+                &["copy", "sha", "hash", "oid", "commit", "clipboard"],
+                || Box::new(CopyCommitSha),
+            ),
+            cmd(
+                "diff.toggle_mode",
+                "cmd.toggle_diff_mode",
+                CommandCategory::Navigation,
+                &["diff", "split", "side-by-side", "unified", "layout"],
+                || Box::new(ToggleDiffMode),
+            ),
+            cmd(
+                "diff.toggle_whitespace",
+                "cmd.toggle_ignore_whitespace",
+                CommandCategory::Navigation,
+                &["diff", "whitespace", "ignore", "spaces", "indent"],
+                || Box::new(ToggleIgnoreWhitespace),
+            ),
+            cmd(
+                "diff.next_hunk",
+                "cmd.next_hunk",
+                CommandCategory::Navigation,
+                &["next", "hunk", "change", "diff", "jump"],
+                || Box::new(NextHunk),
+            ),
+            cmd(
+                "diff.prev_hunk",
+                "cmd.prev_hunk",
+                CommandCategory::Navigation,
+                &["previous", "hunk", "change", "diff", "jump"],
+                || Box::new(PreviousHunk),
+            ),
+            // Workspace & layout
+            cmd(
                 "workspace.history",
                 "cmd.switch_history",
                 CommandCategory::Workspace,
@@ -52,6 +272,13 @@ impl CommandRegistry {
                 CommandCategory::Workspace,
                 &["changes", "stage", "commit", "status"],
                 || Box::new(SwitchToChanges),
+            ),
+            cmd(
+                "workspace.composer",
+                "cmd.focus_composer",
+                CommandCategory::Workspace,
+                &["changes", "compose", "message", "commit"],
+                || Box::new(FocusComposer),
             ),
             cmd(
                 "focus.area1",
@@ -109,6 +336,7 @@ impl CommandRegistry {
                 &["diff", "output", "collapse", "expand", "dock"],
                 || Box::new(ToggleBottomDock),
             ),
+            // Appearance
             cmd(
                 "appearance.mode_system",
                 "cmd.theme_system",
@@ -172,6 +400,7 @@ impl CommandRegistry {
                 &["zoom", "scale", "default", "100%"],
                 || Box::new(ZoomReset),
             ),
+            // Help
             cmd(
                 "help.settings",
                 "cmd.open_settings",
@@ -204,12 +433,40 @@ impl CommandRegistry {
 
     /// Fuzzy-search registered commands using localized titles and keywords.
     pub fn search(&self, query: &str, i18n: &I18n) -> Vec<FuzzyMatch> {
+        self.search_with_frecency(query, i18n, &[], 0)
+    }
+
+    /// Fuzzy-search registered commands boosted by persisted frecency (`FR-SEARCH-01`).
+    pub fn search_with_frecency(
+        &self,
+        query: &str,
+        i18n: &I18n,
+        usage: &[CommandUsage],
+        now_ms: i64,
+    ) -> Vec<FuzzyMatch> {
         let candidates: Vec<(&str, &[&str])> = self
             .commands
             .iter()
             .map(|c| (i18n.t(c.descriptor.title_key), c.descriptor.keywords))
             .collect();
-        fuzzy_filter_candidates(query, candidates)
+        let mut matches = fuzzy_filter_candidates(query, candidates);
+        if usage.is_empty() {
+            return matches;
+        }
+
+        let bonus_by_id: HashMap<&str, u32> = usage
+            .iter()
+            .map(|u| (u.command_id.as_str(), command_frecency_bonus(u, now_ms)))
+            .collect();
+
+        for m in &mut matches {
+            let id = self.commands[m.index].descriptor.id;
+            if let Some(&bonus) = bonus_by_id.get(id) {
+                m.score = m.score.saturating_add(bonus);
+            }
+        }
+        matches.sort_by_key(|m| (Reverse(m.score), m.index));
+        matches
     }
 }
 
@@ -257,5 +514,21 @@ mod tests {
         assert!(!results.is_empty());
         let top = &reg.commands()[results[0].index];
         assert_eq!(top.descriptor.id, "appearance.mode_dark");
+    }
+
+    #[test]
+    fn frecency_boosts_frequently_used_command() {
+        let reg = CommandRegistry::new();
+        let i18n = I18n::default();
+        let now_ms = 1_700_000_000_000;
+        let usage = vec![CommandUsage {
+            command_id: "appearance.zoom_reset".to_string(),
+            use_count: 16,
+            last_used_at: now_ms - 5_000,
+        }];
+        let results = reg.search_with_frecency("zoom", &i18n, &usage, now_ms);
+        assert!(!results.is_empty());
+        let top = &reg.commands()[results[0].index];
+        assert_eq!(top.descriptor.id, "appearance.zoom_reset");
     }
 }

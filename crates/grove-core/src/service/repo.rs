@@ -5,8 +5,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::Result;
+use crate::event::EventSink;
 use crate::model::{CommandUsage, RecentRepo, RepoHandle, RepoUiState, SessionTabsState};
-use crate::port::{AppStateStore, GitEnvironment, HistoryCacheStore};
+use crate::port::{AppStateStore, GitEnvironment, HistoryCacheStore, RepoWatcher, WatchGuard};
 
 /// Result of opening a repository on disk.
 #[derive(Debug, Clone)]
@@ -20,6 +21,7 @@ pub struct OpenedRepository {
 #[derive(Clone)]
 pub struct RepoService {
     git_env: Arc<dyn GitEnvironment>,
+    watcher: Arc<dyn RepoWatcher>,
     app_store: Arc<dyn AppStateStore>,
     cache_store: Arc<dyn HistoryCacheStore>,
 }
@@ -27,14 +29,20 @@ pub struct RepoService {
 impl RepoService {
     pub fn new(
         git_env: Arc<dyn GitEnvironment>,
+        watcher: Arc<dyn RepoWatcher>,
         app_store: Arc<dyn AppStateStore>,
         cache_store: Arc<dyn HistoryCacheStore>,
     ) -> Self {
         Self {
             git_env,
+            watcher,
             app_store,
             cache_store,
         }
+    }
+
+    pub fn watch(&self, repo: &RepoHandle, sink: Arc<dyn EventSink>) -> Result<WatchGuard> {
+        self.watcher.watch(repo, sink)
     }
 
     pub fn open_repo(&self, path: &Path) -> Result<OpenedRepository> {

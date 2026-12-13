@@ -83,6 +83,8 @@ At the end of every milestone, Grove is usable for daily work; only its function
 
 ### M2. Staging and committing
 
+**Status (2026-12-13)**: Implemented. [Automated acceptance and native smoke checklist](m2-acceptance.md).
+
 **Scope**: FR-STAGE-01 to 05; FR-STAGE-07, 08; FR-DIFF-06, 07; FR-SAFE-01, 06; FR-KBD-03, 04; FR-REPO-06, 10; FR-SET-01, 02; FR-SEARCH-01 completed.
 
 **Deliverables**

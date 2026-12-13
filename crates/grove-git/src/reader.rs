@@ -8,9 +8,10 @@ use git2::{
     Patch, Repository, Sort,
 };
 use grove_core::model::{
-    ChangedFile, CommitDetails, CommitId, CommitSummary, Diff, DiffHunkSummary, DiffSpec,
-    DiffTarget, FileChangeKind, FileDiff, FileSpecialHint, GraphScopeMode, Ref, RefKind,
-    RepoHandle, RulerMarkKind, WalkSpec, WhitespaceMode, compute_ruler_marks,
+    Change, ChangeGroup, ChangedFile, ChangesSnapshot, CommitBase, CommitDetails, CommitId,
+    CommitSummary, Diff, DiffHunkSummary, DiffScopePreference, DiffSpec, DiffTarget,
+    FileChangeKind, FileDiff, FileSpecialHint, GraphScopeMode, Ref, RefKind, RepoHandle,
+    RulerMarkKind, StagedEntry, UndoTarget, WalkSpec, WhitespaceMode, compute_ruler_marks,
 };
 use grove_core::port::GitReader;
 use grove_core::{Error, Result};
@@ -26,6 +27,138 @@ impl Git2Reader {
 }
 
 impl GitReader for Git2Reader {
+    fn stamp(&self, repo: &RepoHandle, file: &Change) -> Result<grove_core::model::WorktreeStamp> {
+        crate::discard::stamp(repo, &file.path)
+            .filter(|_| file.is_discardable())
+            .ok_or_else(|| grove_core::Error::Unsupported {
+                message: format!("Cannot safely discard {:?}", file.path),
+            })
+    }
+    fn ignore_text(&self, repo: &RepoHandle) -> Result<Option<String>> {
+        crate::texts::ignore_text(repo)
+    }
+    fn messages(&self, repo: &RepoHandle, template: bool) -> Result<Vec<String>> {
+        crate::texts::messages(repo, template)
+    }
+    fn changes(&self, repo: &RepoHandle) -> Result<ChangesSnapshot> {
+        let repo = Repository::open(&repo.workdir).map_err(|e| git_err("open working tree", e))?;
+        let head = match repo.head() {
+            Ok(reference) => Some(
+                reference
+                    .peel_to_commit()
+                    .map_err(|e| git_err("read HEAD", e))?,
+            ),
+            Err(e) if e.code() == ErrorCode::UnbornBranch => None,
+            Err(e) => return Err(git_err("read HEAD", e)),
+        };
+        let branch = repo
+            .find_reference("HEAD")
+            .and_then(|r| r.symbolic_target().map(|name| name.map(str::to_owned)))
+            .map_err(|e| git_err("read current branch", e))?;
+        let mut staged = Vec::new();
+        let mut opts = git2::StatusOptions::new();
+        opts.include_untracked(true)
+            .recurse_untracked_dirs(true)
+            .include_ignored(false)
+            .renames_head_to_index(true)
+            .update_index(false);
+        let statuses = repo
+            .statuses(Some(&mut opts))
+            .map_err(|e| git_err("status", e))?;
+        let mut rows = Vec::new();
+        for entry in statuses.iter() {
+            let flags = entry.status();
+            if flags.is_conflicted() {
+                rows.push(Change {
+                    group: ChangeGroup::Conflicted,
+                    path: entry
+                        .path()
+                        .map_err(|e| git_err("conflict path", e))?
+                        .to_owned(),
+                    old_path: None,
+                    kind: FileChangeKind::Modified,
+                });
+                continue;
+            }
+            let worktree_group = if flags.is_wt_new() {
+                ChangeGroup::Untracked
+            } else {
+                ChangeGroup::Unstaged
+            };
+            for (group, delta) in [
+                (ChangeGroup::Staged, entry.head_to_index()),
+                (worktree_group, entry.index_to_workdir()),
+            ] {
+                let Some(delta) = delta else { continue };
+                // Never pass a lossy replacement path to a write command.
+                for file in [delta.old_file(), delta.new_file()] {
+                    if file
+                        .path_bytes()
+                        .is_some_and(|p| std::str::from_utf8(p).is_err())
+                    {
+                        return Err(Error::Unsupported {
+                            message: "non-UTF-8 working tree path".into(),
+                        });
+                    }
+                }
+                let (kind, _) = classify_delta(&delta);
+                let (path, old_path) = extract_delta_paths(&delta, kind);
+                if group == ChangeGroup::Staged {
+                    staged.push(StagedEntry {
+                        path: path.clone(),
+                        old_path: old_path.clone(),
+                        oid: delta.new_file().id().to_string(),
+                        mode: delta.new_file().mode().into(),
+                    });
+                }
+                rows.push(Change {
+                    group,
+                    path,
+                    old_path,
+                    kind,
+                });
+            }
+        }
+        rows.sort_by(|a, b| (a.group, &a.path).cmp(&(b.group, &b.path)));
+        staged.sort_by(|a, b| a.path.cmp(&b.path));
+        let undo = match (&head, &branch) {
+            (Some(commit), Some(branch))
+                if branch.starts_with("refs/heads/") && commit.parent_count() == 1 =>
+            {
+                // A shallow boundary need not have a locally available parent.
+                commit
+                    .parent(0)
+                    .ok()
+                    .map(|parent| -> Result<_> {
+                        Ok(UndoTarget {
+                            branch: branch.clone(),
+                            head: oid_to_commit_id(commit.id())?,
+                            parent: oid_to_commit_id(parent.id())?,
+                        })
+                    })
+                    .transpose()?
+            }
+            _ => None,
+        };
+        Ok(ChangesSnapshot {
+            undo,
+            rows,
+            base: CommitBase {
+                head: head
+                    .as_ref()
+                    .map(|c| oid_to_commit_id(c.id()))
+                    .transpose()?,
+                branch,
+                staged,
+            },
+            previous_message: head
+                .as_ref()
+                .and_then(|c| c.message().ok())
+                .map(str::to_owned),
+            operation_in_progress: repo.state() != git2::RepositoryState::Clean,
+        })
+    }
+
     fn head_oid(&self, repo: &RepoHandle) -> Result<Option<CommitId>> {
         let git_repo = open_repo(repo)?;
         match git_repo.head() {
@@ -196,6 +329,11 @@ impl GitReader for Git2Reader {
         revwalk
             .set_sorting(Sort::TOPOLOGICAL | Sort::TIME)
             .map_err(|err| git_err("configure revwalk sorting", err))?;
+        if spec.filter.first_parent {
+            revwalk
+                .simplify_first_parent()
+                .map_err(|err| git_err("simplify revwalk first-parent", err))?;
+        }
 
         let pushed = push_walk_roots(&git_repo, &mut revwalk, spec)?;
         if pushed == 0 {
@@ -318,6 +456,59 @@ impl GitReader for Git2Reader {
     fn diff(&self, repo: &RepoHandle, spec: &DiffSpec) -> Result<Diff> {
         let git_repo = open_repo(repo)?;
         match &spec.target {
+            DiffTarget::Changes {
+                scope,
+                path,
+                old_path,
+            } => {
+                let stamp = || {
+                    if *scope == DiffScopePreference::Unstaged
+                        && spec.whitespace == WhitespaceMode::None
+                    {
+                        crate::discard::stamp(repo, path)
+                    } else {
+                        None
+                    }
+                };
+                let before = stamp();
+                let mut opts = diff_options(spec);
+                opts.disable_pathspec_match(true)
+                    .pathspec(path.as_str())
+                    .include_typechange(true);
+                if let Some(old) = old_path {
+                    opts.pathspec(old.as_str());
+                }
+                if *scope != DiffScopePreference::Staged {
+                    opts.include_untracked(true)
+                        .recurse_untracked_dirs(true)
+                        .show_untracked_content(true);
+                }
+                let tree = match scope {
+                    DiffScopePreference::Unstaged => None,
+                    _ => match git_repo.head() {
+                        Ok(head) => Some(head.peel_to_tree().map_err(|e| git_err("HEAD tree", e))?),
+                        Err(e) if e.code() == ErrorCode::UnbornBranch => None,
+                        Err(e) => return Err(git_err("resolve HEAD", e)),
+                    },
+                };
+                let diff = match scope {
+                    DiffScopePreference::Unstaged => {
+                        git_repo.diff_index_to_workdir(None, Some(&mut opts))
+                    }
+                    DiffScopePreference::Staged => {
+                        git_repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts))
+                    }
+                    DiffScopePreference::All => {
+                        git_repo.diff_tree_to_workdir_with_index(tree.as_ref(), Some(&mut opts))
+                    }
+                }
+                .map_err(|e| git_err("diff changes", e))?;
+                let mut preview = collect_diff(&git_repo, diff, Some(path), spec)?;
+                if before.is_some() && before == stamp() {
+                    preview.worktree = before;
+                }
+                Ok(preview)
+            }
             DiffTarget::Commit {
                 commit,
                 parent,
@@ -363,6 +554,14 @@ fn diff_commit(
         None
     };
 
+    let mut diff_opts = diff_options(spec);
+    let git_diff = git_repo
+        .diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut diff_opts))
+        .map_err(|err| git_err("diff commit trees", err))?;
+    collect_diff(git_repo, git_diff, filter_path, spec)
+}
+
+fn diff_options(spec: &DiffSpec) -> DiffOptions {
     let mut diff_opts = DiffOptions::new();
     diff_opts.context_lines(spec.context_lines);
     diff_opts.indent_heuristic(true);
@@ -382,9 +581,15 @@ fn diff_commit(
         }
     }
 
-    let mut git_diff = git_repo
-        .diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut diff_opts))
-        .map_err(|err| git_err("diff commit trees", err))?;
+    diff_opts
+}
+
+fn collect_diff(
+    git_repo: &Repository,
+    mut git_diff: git2::Diff<'_>,
+    filter_path: Option<&str>,
+    spec: &DiffSpec,
+) -> Result<Diff> {
     let mut find_opts = DiffFindOptions::new();
     find_opts.renames(true);
     git_diff
@@ -448,7 +653,23 @@ fn diff_commit(
             .flatten();
 
         let old_size = old_blob.as_ref().map(|b| b.size() as u64);
-        let new_size = new_blob.as_ref().map(|b| b.size() as u64);
+        let new_size = new_blob
+            .as_ref()
+            .map(|b| b.size() as u64)
+            .or_else(|| delta.new_file().exists().then(|| delta.new_file().size()));
+        // Worktree blobs are not usually present in the object database. libgit2
+        // only sets their binary flag after materializing the patch.
+        let worktree_patch = if new_oid_raw.is_zero()
+            && new_size
+                .is_some_and(|size| spec.force_large_files || size <= spec.max_file_bytes as u64)
+        {
+            Some(
+                Patch::from_diff(&git_diff, idx)
+                    .map_err(|err| git_err("build worktree patch", err))?,
+            )
+        } else {
+            None
+        };
         let is_binary = delta.flags().is_binary()
             || old_blob.as_ref().is_some_and(git2::Blob::is_binary)
             || new_blob.as_ref().is_some_and(git2::Blob::is_binary);
@@ -497,8 +718,11 @@ fn diff_commit(
             continue;
         }
 
-        let maybe_patch = Patch::from_diff(&git_diff, idx)
-            .map_err(|err| git_err(&format!("build patch for `{path}`"), err))?;
+        let maybe_patch = match worktree_patch {
+            Some(patch) => patch,
+            None => Patch::from_diff(&git_diff, idx)
+                .map_err(|err| git_err(&format!("build patch for `{path}`"), err))?,
+        };
         let Some(mut patch) = maybe_patch else {
             files.push(FileDiff {
                 file: ChangedFile {
@@ -600,6 +824,7 @@ fn diff_commit(
     }
 
     Ok(Diff {
+        worktree: None,
         files,
         total_additions,
         total_deletions,
@@ -685,7 +910,7 @@ fn push_walk_roots(
     Ok(pushed)
 }
 
-fn open_repo(handle: &RepoHandle) -> Result<Repository> {
+pub(super) fn open_repo(handle: &RepoHandle) -> Result<Repository> {
     Repository::open(&handle.workdir)
         .or_else(|_| Repository::open(&handle.common_dir))
         .map_err(|err| git_err(&format!("open {}", handle.workdir.display()), err))
@@ -731,7 +956,7 @@ fn classify_delta(delta: &DiffDelta<'_>) -> (FileChangeKind, bool) {
         return (FileChangeKind::Submodule, true);
     }
     let kind = match delta.status() {
-        Delta::Added => FileChangeKind::Added,
+        Delta::Added | Delta::Untracked => FileChangeKind::Added,
         Delta::Deleted => FileChangeKind::Deleted,
         Delta::Renamed => FileChangeKind::Renamed,
         Delta::Copied => FileChangeKind::Copied,
@@ -805,7 +1030,7 @@ fn count_lines(bytes: &[u8]) -> u32 {
     }
 }
 
-fn git_err(context: &str, err: git2::Error) -> Error {
+pub(super) fn git_err(context: &str, err: git2::Error) -> Error {
     Error::Git {
         command: context.to_string(),
         exit_code: None,
@@ -825,6 +1050,14 @@ mod tests {
 
     fn run_git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
+            .args([
+                "-c",
+                "commit.gpgSign=false",
+                "-c",
+                "tag.gpgSign=false",
+                "-c",
+                "core.hooksPath=.git/no-hooks",
+            ])
             .args(args)
             .current_dir(dir)
             .env("GIT_AUTHOR_NAME", "Alice")

@@ -13,5 +13,5 @@ pub mod util;
 pub mod views;
 pub mod widgets;
 
-pub use app::{AppState, CommandRegistry};
+pub use app::{AppInit, AppState, CommandRegistry};
 pub use shell::{GroveShell, main_window_options, open_main_window};

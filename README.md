@@ -2,7 +2,46 @@
 
 A keyboard-first, professional Git client for heavy Git users. Built with Rust and gpui, MIT licensed.
 
-> **Status: M0 foundation implemented.** The 6-crate workspace, architecture checker (`cargo xtask check-arch`), theme engine (`Grove Light` / `Grove Dark` with WCAG AA checks), comment-preserving preferences store, and GPUI window shell (transparent macOS title bar, 5-area Dock layout, Command Palette, `?` shortcut cheat sheet, and Appearance settings) compile and pass tests. Repository browsing and Git operations begin in M1.
+> **Status: M2 implemented and tested in a headless GPUI window.** Grove can browse history, preview diffs, stage or unstage files, hunks and selected lines, and commit staged changes. Discard and Undo Last Commit are available. Open repositories now refresh automatically after external edits and Git operations.
+
+Press **⌘K** to open the commit composer and **⌘Enter** to submit. **Amend** (⌘⇧A) includes staged changes; **Reword** changes only the previous commit message. Both require confirmation. Sign-off adds a `Signed-off-by` trailer, independent of Git signing. Grove uses your Git hooks and signing configuration and shows failures below the editor.
+
+Open a repository with `⌘O`, click Changes and press `2` to focus the file list. Use `↑` / `↓` to select a file, `Space` to stage or unstage the whole file, and `⌘R` to force a refresh. A partially staged file appears in both groups.
+
+For partial staging, press `Enter` from the file list to focus the diff. Choose **Unstaged** to stage or **Staged** to unstage. Use `F7` / `⇧F7` or the right-hand ruler to navigate hunks. Drag line numbers to select lines, then press `Space` or use the labeled toolbar button. With no lines selected, this acts on the indicated hunk. Split view selects just one side; use Unified view to include both sides of a replacement. All and whitespace-filtered previews are read-only. Git Output records index writes.
+
+### Working with several files
+
+- Switch between **Tree** and **Flat**. Click a directory to collapse it. `⌘`-click toggles individual files; `Shift`-click selects a range of visible rows. `Space` or the toolbar stages or unstages the selection. Do not mix staged and unstaged rows in one action. Drag files onto the **Staged** or **Unstaged** heading to move them.
+- Right-click untracked files and choose **Add to .gitignore…** to preview literal, root-relative rules. **File → Edit .gitignore…** also works without a selection. Grove checks for external edits before replacing the file and rejects symlinks.
+- **Commit Template** reads Git's `commit.template`. **Recent Messages** offers the last ten first-parent commits. Both insert into an empty new-commit draft without replacing your work.
+- In **Git Output**, click an entry to expand or collapse output, right-click to copy the redacted command, or choose **Failures Only**. The log records repository Git writes, not libgit2 reads or non-Git file edits.
+
+### Settings and repository tools
+
+Use the File menu or `⌘⇧P` for **Open in Terminal**, **Open in Editor**, **Reveal in Finder** and **Copy Repository Path**. `⌘,` opens Appearance, Git, Diff, Key Bindings and Advanced settings. The macOS application names can also be edited as `git.terminal` and `git.editor` in `settings.toml`. Remote operations are scheduled for M3.
+
+Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Application Support/Grove/`. Restart Grove after editing. Later entries take precedence in the same context, `null` unbinds a key, and an invalid file leaves defaults in place. For example:
+
+```json
+{
+  "bindings": [
+    { "key": "ctrl-g t", "action": "grove::ToggleFileTree", "context": "ChangesList && !Input" },
+    { "key": "cmd-k", "action": null }
+  ]
+}
+```
+
+### Live refresh
+
+Each open tab watches its own working tree and Git metadata. Changes and the selected diff refresh after saves or external staging. Branch switches, commits and ref updates also refresh History. Linked worktrees share ref updates but keep their own HEAD and index. Grove reacts to the first edit immediately and groups follow-up notifications after 50 ms of quiet, preserving drafts and unchanged diff selections. If watching is unavailable, the status bar shows a warning and `⌘R` still works.
+
+### Discard and undo
+
+- **Discard** (`⌫`) requires confirmation. In the file list it restores the selected unstaged file from the index, or permanently deletes one untracked file. In the unfiltered **Unstaged** diff it reverses only the selected lines or indicated hunk. Removing all lines of an untracked file deletes it. Staged changes are kept. Symlinks, oversized working files and conflicts are excluded.
+- **Batch discard** checks all selected files before writing. For a mixed selection, Grove runs `git restore` first and `git clean` second. These commands are not one atomic transaction. Check Git Output if either fails.
+- **Undo Last Commit** in the commit composer moves the current local branch to its parent after confirmation. It leaves the index and working files intact, so the difference between the parent and the index is staged. Existing drafts are preserved; an empty draft receives the undone message. Remote branches do not move. Undo requires a single available parent and is disabled on detached HEAD, root commits, merges and during Git operations.
+- **Undo Last Commit cannot recover discarded edits.** Review the path and scope before confirming. Refresh with `⌘R` if an external change invalidates a preview.
 
 ## Quick start
 
@@ -11,6 +50,8 @@ cargo xtask check-arch
 cargo test --workspace
 cargo run -p grove-app
 ```
+
+See the [M2 acceptance notes](docs/m2-acceptance.md) for the isolated commit and live-refresh checks.
 
 ## Why Grove
 

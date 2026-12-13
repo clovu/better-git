@@ -1,5 +1,6 @@
 //! Domain models shared across services and UI.
 
+pub mod changes;
 pub mod command;
 pub mod diff;
 pub mod history;
@@ -7,6 +8,9 @@ pub mod oid;
 pub mod prefs;
 pub mod repo;
 
+pub use changes::{
+    Change, ChangeGroup, ChangesSnapshot, CommitBase, StagedEntry, UndoTarget, WorktreeStamp,
+};
 pub use command::{CommandCategory, CommandDescriptor, FocusArea, WorkspaceMode};
 pub use diff::{
     ChangedFile, DEFAULT_MAX_DIFF_FILE_BYTES, Diff, DiffHunkSummary, DiffSpec, DiffTarget,

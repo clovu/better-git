@@ -22,5 +22,6 @@ grove-git.workspace = true
 grove-store.workspace = true
 grove-theme.workspace = true
 grove-ui.workspace = true
+smol.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

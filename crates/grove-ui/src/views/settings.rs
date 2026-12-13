@@ -1,12 +1,15 @@
-//! Appearance Settings dialog (`⌘,`, `docs/03-ui-design.md` §3.12).
+//! Settings window (`⌘,`, `docs/03-ui-design.md` §3.12).
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Window, div, px,
+};
+use gpui_kit::{
+    Bounds, InteractiveElement as _, StatefulInteractiveElement as _, WindowBounds, WindowOptions,
+    size,
 };
 use grove_core::model::{AppearanceMode, UiDensity};
 use grove_core::service::{MAX_CODE_FONT_SIZE, MIN_CODE_FONT_SIZE};
@@ -225,16 +228,287 @@ fn setting_row(
         .child(control)
 }
 
-/// Open the Appearance Settings dialog (`⌘,`).
-pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
-    let view = cx.new(|_| AppearanceSettingsView::new());
-    let title = SharedString::from(
-        AppState::global(cx)
-            .i18n
-            .t("settings.appearance.title")
-            .to_string(),
-    );
-    window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
-        dialog.title(title.clone()).w(px(540.0)).child(view.clone())
+/// Window with a persistent category rail.
+struct Settings {
+    page: usize,
+    appearance: gpui_kit::Entity<AppearanceSettingsView>,
+    error: Option<String>,
+}
+use grove_core::model::{DiffLayoutPreference, IgnoreWhitespace, Preferences, PullStrategy};
+impl Settings {
+    fn choice(
+        cx: &Context<Self>,
+        id: &'static str,
+        label: &str,
+        current: String,
+        change: fn(&mut Preferences),
+    ) -> impl IntoElement {
+        let weak = cx.weak_entity();
+        setting_row(
+            label,
+            &AppState::global(cx).active_theme,
+            Button::new(id)
+                .small()
+                .label(current)
+                .on_click(move |_, w, cx| {
+                    AppState::update_preferences(Some(w), cx, change);
+                    let _ = weak.update(cx, |_, cx| cx.notify());
+                }),
+        )
+    }
+    fn open_file(&mut self, keymap: bool, cx: &mut Context<Self>) {
+        let path = AppState::global(cx).keymap_path.clone();
+        self.error = launch_settings_file(&path, keymap)
+            .err()
+            .map(|e| e.to_string());
+        cx.notify();
+    }
+}
+fn launch_settings_file(path: &std::path::Path, keymap: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    if keymap {
+        match std::fs::File::create_new(path) {
+            Ok(mut file) => file.write_all(b"{\n  \"bindings\": []\n}\n")?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e),
+        }
+    }
+    let mut cmd = std::process::Command::new(if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
     });
+    if keymap && cfg!(target_os = "macos") {
+        cmd.arg("-t");
+    }
+    cmd.arg(if keymap {
+        path
+    } else {
+        path.parent().unwrap_or(path)
+    })
+    .spawn()?;
+    Ok(())
+}
+impl Render for Settings {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = AppState::global(cx);
+        let prefs = &app.prefs;
+        let theme = &app.active_theme;
+        let mut rail = v_flex().w(px(160.)).gap(px(6.));
+        for (ix, label) in ["Appearance", "Git", "Diff", "Key Bindings", "Advanced"]
+            .into_iter()
+            .enumerate()
+        {
+            let b = Button::new(("settings-category", ix))
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.page = ix;
+                    this.error = None;
+                    cx.notify();
+                }));
+            rail = rail.child(if ix == self.page { b.primary() } else { b });
+        }
+        let mut panel = v_flex()
+            .id("settings-panel")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .gap(px(12.));
+        let choice = Self::choice;
+        panel = match self.page {
+            0 => panel.child(self.appearance.clone()),
+            1 => {
+                let version = app.git_version.as_ref().map_or_else(
+                    || "Git not detected".to_string(),
+                    |v| format!("Git {v} · uses repository hooks and signing settings"),
+                );
+                let tools = "Custom app names can be set under [git] in settings.toml.";
+                panel
+                    .child(version)
+                    .child(choice(
+                        cx,
+                        "terminal",
+                        "Terminal (macOS)",
+                        prefs.git.terminal.clone(),
+                        |p| {
+                            p.git.terminal = if p.git.terminal == "Terminal" {
+                                "iTerm"
+                            } else {
+                                "Terminal"
+                            }
+                            .into();
+                        },
+                    ))
+                    .child(choice(
+                        cx,
+                        "editor",
+                        "Editor (macOS)",
+                        prefs.git.editor.clone(),
+                        |p| {
+                            p.git.editor = match p.git.editor.as_str() {
+                                "Visual Studio Code" => "Zed",
+                                "Zed" => "Cursor",
+                                _ => "Visual Studio Code",
+                            }
+                            .into();
+                        },
+                    ))
+                    .child(tools)
+                    .child(choice(
+                        cx,
+                        "pull",
+                        "Default pull strategy",
+                        format!("{:?}", prefs.git.default_pull),
+                        |p| {
+                            p.git.default_pull = match p.git.default_pull {
+                                PullStrategy::Merge => PullStrategy::Rebase,
+                                PullStrategy::Rebase => PullStrategy::FfOnly,
+                                _ => PullStrategy::Merge,
+                            };
+                        },
+                    ))
+                    .child("Pull preferences apply when remote operations are available.")
+            }
+            2 => {
+                let diff = &prefs.diff;
+                panel
+                    .child("Defaults for new tabs")
+                    .child(choice(
+                        cx,
+                        "layout",
+                        "Layout",
+                        format!("{:?}", diff.layout),
+                        |p| {
+                            p.diff.layout = match p.diff.layout {
+                                DiffLayoutPreference::Unified => DiffLayoutPreference::SideBySide,
+                                _ => DiffLayoutPreference::Unified,
+                            };
+                        },
+                    ))
+                    .child(choice(
+                        cx,
+                        "whitespace",
+                        "Ignore whitespace",
+                        format!("{:?}", diff.ignore_whitespace),
+                        |p| {
+                            p.diff.ignore_whitespace = match p.diff.ignore_whitespace {
+                                IgnoreWhitespace::None => IgnoreWhitespace::Changes,
+                                IgnoreWhitespace::Changes => IgnoreWhitespace::Eol,
+                                IgnoreWhitespace::Eol => IgnoreWhitespace::All,
+                                _ => IgnoreWhitespace::None,
+                            };
+                        },
+                    ))
+                    .child(choice(
+                        cx,
+                        "context",
+                        "Context lines",
+                        diff.context_lines.to_string(),
+                        |p| {
+                            p.diff.context_lines = match p.diff.context_lines {
+                                3 => 5,
+                                5 => 10,
+                                10 => 20,
+                                _ => 3,
+                            };
+                        },
+                    ))
+            }
+            3 => {
+                if let Some(e) = &app.keymap_error {
+                    panel = panel.child(e.clone());
+                }
+                let example = r#"{ "bindings": [{ "key": "cmd-g t", "action": "grove::OpenTerminal", "context": "GroveShell && !Input" }] }"#;
+                let edit = Button::new("edit-keymap")
+                    .label("Open keymap.json")
+                    .on_click(cx.listener(|this, _, _, cx| this.open_file(true, cx)));
+                let names = app
+                    .commands
+                    .commands()
+                    .iter()
+                    .map(|entry| div().child(entry.instantiate_action().name()));
+                panel
+                    .child("Edit keymap.json, then restart Grove.")
+                    .child("Later entries override defaults. Use null to unbind a shortcut.")
+                    .child(app.keymap_path.display().to_string())
+                    .child(edit)
+                    .child(example)
+                    .children(names)
+            }
+            _ => {
+                let level = prefs.advanced.log_level.clone();
+                let restore = if prefs.general.reopen_tabs {
+                    "On"
+                } else {
+                    "Off"
+                };
+                let open = Button::new("data-dir")
+                    .label("Show data directory")
+                    .on_click(cx.listener(|this, _, _, cx| this.open_file(false, cx)));
+                panel
+                    .child(choice(
+                        cx,
+                        "level",
+                        "Log level (restart required)",
+                        level,
+                        |p| {
+                            p.advanced.log_level = match p.advanced.log_level.as_str() {
+                                "info" => "debug",
+                                "debug" => "warn",
+                                _ => "info",
+                            }
+                            .into();
+                        },
+                    ))
+                    .child(choice(
+                        cx,
+                        "reopen",
+                        "Restore tabs on startup",
+                        restore.into(),
+                        |p| {
+                            p.general.reopen_tabs = !p.general.reopen_tabs;
+                        },
+                    ))
+                    .child(open)
+            }
+        };
+        if let Some(err) = &self.error {
+            panel = panel.child(err.clone());
+        }
+        h_flex()
+            .size_full()
+            .items_start()
+            .bg(to_hsla(theme.colors.bg_app))
+            .text_color(to_hsla(theme.colors.fg_primary))
+            .p(px(20.))
+            .gap(px(20.))
+            .child(rail)
+            .child(panel)
+    }
+}
+pub fn open_settings_dialog(_window: &mut Window, cx: &mut App) {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(740.), px(480.)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(650.), px(410.))),
+        ..Default::default()
+    };
+    let task = gpui_kit::open_window(options, cx, |window, cx| {
+        window.set_window_title("Grove Settings");
+        cx.new(|cx| Settings {
+            page: 0,
+            appearance: cx.new(|_| AppearanceSettingsView::new()),
+            error: None,
+        })
+    });
+    cx.spawn(async move |_| {
+        if let Err(e) = task.await {
+            tracing::error!(?e, "cannot open settings");
+        }
+    })
+    .detach();
 }

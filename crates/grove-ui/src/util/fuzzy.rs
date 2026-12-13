@@ -68,6 +68,17 @@ where
     matches
 }
 
+/// Filter and rank arbitrary `items` against `query` using a key extractor.
+pub fn fuzzy_filter<T, S, F>(query: &str, items: &[T], key_fn: F) -> Vec<FuzzyMatch>
+where
+    S: AsRef<str>,
+    F: Fn(&T) -> S,
+{
+    let keys: Vec<S> = items.iter().map(key_fn).collect();
+    let empty_kw: &[&str] = &[];
+    fuzzy_filter_candidates(query, keys.iter().map(|k| (k.as_ref(), empty_kw)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

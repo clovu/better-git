@@ -1,6 +1,9 @@
 //! Hexagonal ports implemented by `grove-git` and `grove-store`.
 
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::event::EventSink;
 
 use crate::error::Result;
 use crate::model::{
@@ -28,8 +31,39 @@ pub trait GitEnvironment: Send + Sync {
     fn discover_repo(&self, path: &Path) -> Result<RepoHandle>;
 }
 
+/// A live subscription. Dropping the guard stops watching this repository.
+#[must_use = "the repository is watched only while the guard is alive"]
+pub struct WatchGuard {
+    _subscription: Box<dyn Send>,
+}
+
+impl WatchGuard {
+    pub fn new(subscription: impl Send + 'static) -> Self {
+        Self {
+            _subscription: Box::new(subscription),
+        }
+    }
+}
+
+pub trait RepoWatcher: Send + Sync {
+    fn watch(&self, repo: &RepoHandle, sink: Arc<dyn EventSink>) -> Result<WatchGuard>;
+}
+
 /// Read-only structured Git queries (`docs/02-architecture.md` §4.1).
 pub trait GitReader: Send + Sync {
+    fn stamp(
+        &self,
+        repo: &RepoHandle,
+        file: &crate::model::Change,
+    ) -> Result<crate::model::WorktreeStamp>;
+    fn ignore_text(&self, repo: &RepoHandle) -> Result<Option<String>>;
+    fn messages(&self, repo: &RepoHandle, template: bool) -> Result<Vec<String>>;
+    fn changes(&self, repo: &RepoHandle) -> Result<crate::model::ChangesSnapshot>;
+
+    fn status(&self, repo: &RepoHandle) -> Result<Vec<crate::model::Change>> {
+        Ok(self.changes(repo)?.rows)
+    }
+
     /// Return the commit OID currently pointed to by `HEAD` (`None` on unborn branches).
     fn head_oid(&self, repo: &RepoHandle) -> Result<Option<CommitId>>;
 
@@ -49,6 +83,16 @@ pub trait GitReader: Send + Sync {
 
     /// Compute a structured patch and hunk metadata for `spec`.
     fn diff(&self, repo: &RepoHandle, spec: &DiffSpec) -> Result<Diff>;
+}
+
+/// Serialized writes. Completed commands, including failures, go to the sink.
+pub trait GitWriter: Send + Sync {
+    fn execute(
+        &self,
+        repo: &RepoHandle,
+        op: &crate::op::Operation,
+        sink: &dyn crate::event::EventSink,
+    ) -> Result<()>;
 }
 
 /// Persistent application state stored in SQLite (`0001_app.sql`).

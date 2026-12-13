@@ -68,21 +68,25 @@ pub enum GraphScopeMode {
 pub struct GraphFilter {
     pub mode: GraphScopeMode,
     pub hide_remotes: bool,
+    #[serde(default)]
+    pub first_parent: bool,
 }
 
 impl GraphFilter {
     /// Canonical scope key stored in `graph_snapshot.scope`.
     pub fn scope_key(&self) -> String {
-        let base = match &self.mode {
+        let mut key = match &self.mode {
             GraphScopeMode::AllBranches => "all".to_string(),
             GraphScopeMode::CurrentBranch => "current".to_string(),
             GraphScopeMode::Ref(name) => format!("ref:{name}"),
         };
         if self.hide_remotes {
-            format!("{base}:no-remotes")
-        } else {
-            base
+            key.push_str(":no-remotes");
         }
+        if self.first_parent {
+            key.push_str(":first-parent");
+        }
+        key
     }
 
     /// Compute a deterministic 16-byte fingerprint over the relevant refs and HEAD

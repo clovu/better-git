@@ -64,6 +64,8 @@ pub enum WorkspaceMode {
 /// Grouping category displayed in the Command Palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CommandCategory {
+    Repository,
+    Navigation,
     Workspace,
     Appearance,
     Help,
@@ -72,6 +74,8 @@ pub enum CommandCategory {
 impl CommandCategory {
     pub const fn title_key(self) -> &'static str {
         match self {
+            Self::Repository => "palette.group.repository",
+            Self::Navigation => "palette.group.navigation",
             Self::Workspace => "palette.group.workspace",
             Self::Appearance => "palette.group.appearance",
             Self::Help => "palette.group.help",

@@ -83,6 +83,8 @@ pub enum PullStrategy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GitPreferences {
+    pub editor: String,
+    pub terminal: String,
     pub fetch_on_open: bool,
     pub prune_on_fetch: bool,
     pub default_pull: PullStrategy,
@@ -92,6 +94,8 @@ pub struct GitPreferences {
 impl Default for GitPreferences {
     fn default() -> Self {
         Self {
+            editor: "Visual Studio Code".into(),
+            terminal: "Terminal".into(),
             fetch_on_open: true,
             prune_on_fetch: false,
             default_pull: PullStrategy::Merge,

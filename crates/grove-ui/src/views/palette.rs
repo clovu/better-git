@@ -1,5 +1,5 @@
-//! Command Palette dialog powered by `gpui-kit`'s `Command` widget and `nucleo`
-//! fuzzy matching (`docs/03-ui-design.md` §3.10, `FR-SEARCH-01`).
+//! Command Palette dialog powered by `gpui-kit`'s `Command` widget, `nucleo`
+//! fuzzy matching, and persisted frecency ranking (`docs/03-ui-design.md` §3.10, `FR-SEARCH-01`).
 
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::dialog::Dialog;
@@ -11,6 +11,7 @@ use gpui_kit::{
 use grove_core::model::CommandCategory;
 
 use crate::app::AppState;
+use crate::app::state::unix_millis_now;
 use crate::theme::to_hsla;
 
 /// Stateful entity hosting the fuzzy-filtered command palette inside a `Dialog`.
@@ -35,8 +36,10 @@ impl Render for CommandPaletteView {
         let i18n = state.i18n.clone();
         let theme = state.active_theme.clone();
         let registry = state.commands.clone();
+        let usage = state.command_usage.clone();
+        let now_ms = unix_millis_now();
 
-        let matches = registry.search(&self.query, &i18n);
+        let matches = registry.search_with_frecency(&self.query, &i18n, &usage, now_ms);
         let placeholder = SharedString::from(i18n.t("palette.placeholder").to_string());
         let empty_label = SharedString::from(i18n.t("palette.empty").to_string());
 
@@ -46,7 +49,7 @@ impl Render for CommandPaletteView {
             .placeholder(placeholder)
             .filterable(false)
             .bordered(false)
-            .max_h(px(340.0))
+            .max_h(px(380.0))
             .empty(move |_, _, _| {
                 div()
                     .py(px(16.0))
@@ -72,17 +75,19 @@ impl Render for CommandPaletteView {
 
         if self.query.trim().is_empty() {
             for category in [
+                CommandCategory::Repository,
+                CommandCategory::Navigation,
                 CommandCategory::Workspace,
                 CommandCategory::Appearance,
                 CommandCategory::Help,
             ] {
                 let heading = SharedString::from(i18n.t(category.title_key()).to_string());
                 let mut group = CommandGroup::new().label(heading);
-                for entry in registry
-                    .commands()
+                for m in matches
                     .iter()
-                    .filter(|c| c.descriptor.category == category)
+                    .filter(|m| registry.commands()[m.index].descriptor.category == category)
                 {
+                    let entry = &registry.commands()[m.index];
                     let label = SharedString::from(i18n.t(entry.descriptor.title_key).to_string());
                     group = group.item(
                         CommandItem::new()
@@ -108,7 +113,7 @@ impl Render for CommandPaletteView {
     }
 }
 
-/// Open the Command Palette (`⌘⇧P` / `:`) as a centered 640px overlay dialog.
+/// Open the Command Palette (`⌘⇧P` / `:`) as a modal overlay dialog.
 pub fn open_command_palette(window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| CommandPaletteView::new(window, cx));
     window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
