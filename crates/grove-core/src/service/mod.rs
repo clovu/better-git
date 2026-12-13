@@ -1,10 +1,16 @@
 //! Application use cases exposed to the UI layer.
 
+pub mod history;
+pub mod repo;
+
 use std::sync::Arc;
 
 use crate::error::{Error, Result};
 use crate::model::Preferences;
 use crate::port::{LoadedPreferences, PreferencesStore};
+
+pub use history::{HistoryService, InitialHistoryState};
+pub use repo::{OpenedRepository, RepoService, command_frecency_bonus};
 
 pub const MIN_CODE_FONT_SIZE: u16 = 9;
 pub const MAX_CODE_FONT_SIZE: u16 = 24;

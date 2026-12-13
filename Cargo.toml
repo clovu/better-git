@@ -46,8 +46,11 @@ grove-ui = { path = "crates/grove-ui" }
 # UI (single GPUI facade across the workspace)
 gpui-kit = { version = "=0.13.0" }
 
-# Git (SQLite crates rusqlite 0.43 + sqlx 0.9.1 and notify 9.0 verified compatible; enabled in M1/M2)
+# Git & storage
 git2 = { version = "0.21.0", default-features = false }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+smol = "2.0.2"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-smol", "sqlite", "migrate", "macros"] }
 
 # Utilities
 anyhow = "1.0.105"

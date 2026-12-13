@@ -3,7 +3,10 @@
 use std::path::Path;
 
 use crate::error::Result;
-use crate::model::{GitVersion, Preferences, RepoHandle};
+use crate::model::{
+    CachedGraphSnapshot, CommandUsage, CommitDetails, CommitId, CommitSummary, Diff, DiffSpec,
+    GitVersion, Preferences, RecentRepo, Ref, RepoHandle, RepoUiState, SessionTabsState, WalkSpec,
+};
 
 /// Load outcome when reading `settings.toml`.
 #[derive(Debug, Clone)]
@@ -23,4 +26,64 @@ pub trait PreferencesStore: Send + Sync {
 pub trait GitEnvironment: Send + Sync {
     fn detect_git_version(&self) -> Result<GitVersion>;
     fn discover_repo(&self, path: &Path) -> Result<RepoHandle>;
+}
+
+/// Read-only structured Git queries (`docs/02-architecture.md` §4.1).
+pub trait GitReader: Send + Sync {
+    /// Return the commit OID currently pointed to by `HEAD` (`None` on unborn branches).
+    fn head_oid(&self, repo: &RepoHandle) -> Result<Option<CommitId>>;
+
+    /// Enumerate local branches, remote-tracking branches, and tags.
+    fn refs(&self, repo: &RepoHandle) -> Result<Vec<Ref>>;
+
+    /// Walk commit history according to `spec`, delivering batches to `on_batch`.
+    fn walk(
+        &self,
+        repo: &RepoHandle,
+        spec: &WalkSpec,
+        on_batch: &mut dyn FnMut(Vec<CommitSummary>),
+    ) -> Result<()>;
+
+    /// Fetch full metadata, commit message, and changed-file summary for one commit.
+    fn commit_details(&self, repo: &RepoHandle, id: &CommitId) -> Result<CommitDetails>;
+
+    /// Compute a structured patch and hunk metadata for `spec`.
+    fn diff(&self, repo: &RepoHandle, spec: &DiffSpec) -> Result<Diff>;
+}
+
+/// Persistent application state stored in SQLite (`0001_app.sql`).
+pub trait AppStateStore: Send + Sync {
+    fn upsert_recent_repo(&self, handle: &RepoHandle, opened_at_ms: i64) -> Result<RecentRepo>;
+    fn list_recent_repos(&self) -> Result<Vec<RecentRepo>>;
+    fn set_repo_pinned(&self, repo_id: i64, pinned: bool) -> Result<()>;
+    fn remove_recent_repo(&self, repo_id: i64) -> Result<()>;
+
+    fn load_repo_ui_state(&self, repo_id: i64) -> Result<RepoUiState>;
+    fn save_repo_ui_state(&self, state: &RepoUiState, updated_at_ms: i64) -> Result<()>;
+
+    fn load_session_tabs(&self) -> Result<SessionTabsState>;
+    fn save_session_tabs(&self, tabs: &SessionTabsState, updated_at_ms: i64) -> Result<()>;
+
+    fn record_command_usage(&self, command_id: &str, used_at_ms: i64) -> Result<CommandUsage>;
+    fn list_command_usage(&self) -> Result<Vec<CommandUsage>>;
+}
+
+/// Rebuildable repository caches stored in SQLite (`0002_cache.sql`).
+pub trait HistoryCacheStore: Send + Sync {
+    fn load_cached_refs(&self, repo_id: i64) -> Result<Vec<Ref>>;
+    fn save_cached_refs(&self, repo_id: i64, refs: &[Ref]) -> Result<()>;
+
+    fn load_graph_snapshot(&self, repo_id: i64, scope: &str)
+    -> Result<Option<CachedGraphSnapshot>>;
+    fn save_graph_snapshot(&self, snapshot: &CachedGraphSnapshot) -> Result<()>;
+
+    fn load_cached_commits(&self, repo_id: i64, oids: &[CommitId]) -> Result<Vec<CommitSummary>>;
+    fn upsert_cached_commits(
+        &self,
+        repo_id: i64,
+        commits: &[CommitSummary],
+        walk_epoch: i64,
+    ) -> Result<()>;
+    fn prune_stale_commits(&self, repo_id: i64, min_walk_epoch: i64) -> Result<u64>;
+    fn clear_repo_caches(&self, repo_id: i64) -> Result<()>;
 }

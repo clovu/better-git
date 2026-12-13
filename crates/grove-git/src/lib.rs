@@ -1,8 +1,9 @@
 //! Git adapter implementing `grove-core` ports (`docs/02-architecture.md` §4.2).
 //!
-//! M0 establishes host `git` version detection (`NFR-REL-03`) and repository
-//! discovery via `git2`. Full graph reading, CLI writing, and file watching
-//! land across M1–M3.
+//! Provides host `git` version detection (`NFR-REL-03`), repository discovery,
+//! and structured read-only queries (`Git2Reader`) backed by `git2`.
+
+pub mod reader;
 
 use std::path::Path;
 use std::process::Command;
@@ -10,6 +11,8 @@ use std::process::Command;
 use grove_core::model::{GitVersion, RepoHandle};
 use grove_core::port::GitEnvironment;
 use grove_core::{Error, Result};
+
+pub use reader::Git2Reader;
 
 /// Default `GitEnvironment` backed by the system `git` binary and `git2`.
 #[derive(Debug, Clone, Default)]

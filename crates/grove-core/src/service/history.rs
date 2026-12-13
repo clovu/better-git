@@ -1,0 +1,144 @@
+//! Commit history, graph snapshot caching, commit details, and diff use cases
+//! (`docs/02-architecture.md` §5.1, `docs/04-storage-model.md` §3.5).
+
+use std::sync::Arc;
+
+use crate::error::Result;
+use crate::graph::{GraphLayoutEngine, GraphRow};
+use crate::model::{
+    CachedGraphSnapshot, CommitDetails, CommitId, CommitSummary, Diff, DiffSpec, GraphFilter, Ref,
+    RepoHandle, WalkSpec,
+};
+use crate::port::{GitReader, HistoryCacheStore};
+use crate::service::repo::unix_millis_now;
+
+/// Outcome of checking live refs against `graph_snapshot` on repository open.
+#[derive(Debug, Clone)]
+pub struct InitialHistoryState {
+    pub head_oid: Option<CommitId>,
+    pub refs: Vec<Ref>,
+    pub fingerprint: Vec<u8>,
+    /// True when `graph_snapshot`'s fingerprint matched current refs + filter.
+    pub snapshot_fresh: bool,
+    /// Cached commits + laid-out graph rows ready for instant first paint (may be stale or fresh).
+    pub cached_rows: Vec<(CommitSummary, GraphRow)>,
+}
+
+/// Service driving ref loading, snapshot-accelerated graph rendering, streaming walks, and diffs.
+#[derive(Clone)]
+pub struct HistoryService {
+    reader: Arc<dyn GitReader>,
+    cache: Arc<dyn HistoryCacheStore>,
+}
+
+impl HistoryService {
+    pub fn new(reader: Arc<dyn GitReader>, cache: Arc<dyn HistoryCacheStore>) -> Self {
+        Self { reader, cache }
+    }
+
+    /// Read live refs and `HEAD`, compute the filter fingerprint, update `ref_cache`,
+    /// and load up to `initial_limit` cached rows from `graph_snapshot` + `commit_cache`
+    /// if a snapshot exists.
+    pub fn prepare_history(
+        &self,
+        repo_id: i64,
+        handle: &RepoHandle,
+        filter: &GraphFilter,
+        initial_limit: usize,
+    ) -> Result<InitialHistoryState> {
+        let head_oid = self.reader.head_oid(handle)?;
+        let refs = self.reader.refs(handle)?;
+        let _ = self.cache.save_cached_refs(repo_id, &refs);
+
+        let scope = filter.scope_key();
+        let fingerprint = filter.compute_fingerprint(&refs, head_oid.as_ref());
+
+        let mut snapshot_fresh = false;
+        let mut cached_rows = Vec::new();
+
+        if let Ok(Some(snap)) = self.cache.load_graph_snapshot(repo_id, &scope) {
+            let slice_len = snap.oids.len().min(initial_limit);
+            let oids_slice = &snap.oids[..slice_len];
+            if let Ok(commits) = self.cache.load_cached_commits(repo_id, oids_slice)
+                && commits.len() == oids_slice.len()
+            {
+                let mut engine = GraphLayoutEngine::new();
+                cached_rows = commits
+                    .into_iter()
+                    .map(|c| {
+                        let row = engine.layout_one(c.id, &c.parents);
+                        (c, row)
+                    })
+                    .collect();
+                // A snapshot is completely fresh only when its fingerprint matches AND
+                // we loaded every OID in the snapshot.
+                snapshot_fresh = snap.fingerprint == fingerprint && slice_len == snap.oids.len();
+            }
+        }
+
+        Ok(InitialHistoryState {
+            head_oid,
+            refs,
+            fingerprint,
+            snapshot_fresh,
+            cached_rows,
+        })
+    }
+
+    /// Stream commit batches from `GitReader`, lay out graph lanes incrementally,
+    /// persist batches to `commit_cache`, and save a fresh `graph_snapshot` on completion.
+    pub fn stream_history<F>(
+        &self,
+        repo_id: i64,
+        handle: &RepoHandle,
+        spec: &WalkSpec,
+        fingerprint: &[u8],
+        mut on_batch: F,
+    ) -> Result<usize>
+    where
+        F: FnMut(Vec<(CommitSummary, GraphRow)>),
+    {
+        let walk_epoch = unix_millis_now();
+        let mut engine = GraphLayoutEngine::new();
+        let mut ordered_oids = Vec::new();
+        let mut total = 0usize;
+
+        self.reader.walk(handle, spec, &mut |commits| {
+            if commits.is_empty() {
+                return;
+            }
+            let _ = self
+                .cache
+                .upsert_cached_commits(repo_id, &commits, walk_epoch);
+            let mut batch_rows = Vec::with_capacity(commits.len());
+            for commit in commits {
+                ordered_oids.push(commit.id);
+                let row = engine.layout_one(commit.id, &commit.parents);
+                batch_rows.push((commit, row));
+            }
+            total += batch_rows.len();
+            on_batch(batch_rows);
+        })?;
+
+        if !spec.cancel.is_cancelled() && spec.max_count.is_none() {
+            let snapshot = CachedGraphSnapshot {
+                repo_id,
+                scope: spec.filter.scope_key(),
+                fingerprint: fingerprint.to_vec(),
+                oids: ordered_oids,
+                created_at: walk_epoch,
+            };
+            let _ = self.cache.save_graph_snapshot(&snapshot);
+        }
+
+        Ok(total)
+    }
+
+    pub fn commit_details(&self, handle: &RepoHandle, id: &CommitId) -> Result<CommitDetails> {
+        self.reader.commit_details(handle, id)
+    }
+
+    pub fn diff(&self, handle: &RepoHandle, spec: &DiffSpec) -> Result<Diff> {
+        self.reader.diff(handle, spec)
+    }
+}
