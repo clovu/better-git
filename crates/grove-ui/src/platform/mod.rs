@@ -3,9 +3,75 @@
 //! Non-macOS targets compile cleanly with sensible defaults so `grove-ui` stays
 //! portable (`G6`, `S0-4`).
 
+use std::path::PathBuf;
+
 use gpui_kit::{
     App, DisplayId, Pixels, Size, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
 };
+
+/// GPUI's macOS path prompt opens a detached panel. Give AppKit the
+/// initiating window so it presents a document-modal sheet instead.
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn prompt_for_directory(
+    window: &Window,
+    _cx: &App,
+) -> impl Future<Output = Option<PathBuf>> + use<> {
+    use block2::RcBlock;
+    use objc2_app_kit::{NSApplication, NSModalResponseOK, NSOpenPanel};
+    use objc2_foundation::MainThreadMarker;
+
+    let (sender, receiver) = smol::channel::bounded(1);
+    let mtm = MainThreadMarker::new().expect("GPUI actions run on the main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    if window.is_window_active()
+        && let Some(owner) = app.keyWindow()
+        && !owner.isSheet()
+        && owner.attachedSheet().is_none()
+    {
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setCanChooseFiles(false);
+        panel.setCanChooseDirectories(true);
+        panel.setAllowsMultipleSelection(false);
+        panel.setCanCreateDirectories(true);
+        panel.setResolvesAliases(false);
+        panel.setMovable(false);
+        let completion = RcBlock::new({
+            let panel = panel.clone();
+            move |response| {
+                let path = if response == NSModalResponseOK {
+                    panel
+                        .URL()
+                        .filter(|url| url.isFileURL())
+                        .and_then(|url| url.to_file_path())
+                } else {
+                    None
+                };
+                let _ = sender.try_send(path);
+            }
+        });
+        panel.beginSheetModalForWindow_completionHandler(&owner, &completion);
+    }
+    async move { receiver.recv().await.ok().flatten() }
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+pub(crate) fn prompt_for_directory(
+    _window: &Window,
+    cx: &App,
+) -> impl Future<Output = Option<PathBuf>> + use<> {
+    let selection = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: None,
+    });
+    async move {
+        let Ok(Ok(Some(paths))) = selection.await else {
+            return None;
+        };
+        paths.into_iter().next()
+    }
+}
 
 /// Explicit bounds disable GPUI's implicit display selection. Center and create
 /// the window on the same screen, even when it is not the primary display.

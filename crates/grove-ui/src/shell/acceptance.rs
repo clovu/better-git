@@ -143,6 +143,38 @@ fn demo_repo(root: &std::path::Path) -> (PathBuf, impl Fn(&[&str]) -> String + u
 }
 
 #[gpui_kit::test]
+fn repository_picker_can_cancel_and_reopen(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, _) = demo_repo(dir.path());
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, None);
+    cx.update(|cx| open_main_window(cx, Instant::now()).unwrap());
+    cx.run_until_parked();
+    let main = cx.windows()[0];
+
+    cx.dispatch_action(main, OpenRepository);
+    cx.run_until_parked();
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files && !options.multiple);
+        None
+    });
+    cx.run_until_parked();
+    cx.read(|cx| assert!(AppState::global(cx).recent_repos.is_empty()));
+
+    cx.dispatch_action(main, OpenRepository);
+    cx.run_until_parked();
+    cx.simulate_path_prompt_response(|_| Some(vec![repo.clone()]));
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let recent = &AppState::global(cx).recent_repos;
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].path, repo.canonicalize().unwrap());
+    });
+}
+
+#[gpui_kit::test]
 fn repeated_selections_preserve_the_active_view(cx: &mut TestAppContext) {
     let bridge = Arc::new(Bridge::default());
     let (tx, _rx) = std::sync::mpsc::channel();

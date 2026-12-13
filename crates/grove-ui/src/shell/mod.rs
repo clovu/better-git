@@ -30,9 +30,9 @@ use workspace::Layout;
 use gpui_kit::component::{Sizable as _, TitleBar, h_flex, v_flex, v_virtual_list};
 use gpui_kit::{
     App, AppContext as _, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
-    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, WindowOptions, div, px, size,
+    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollStrategy,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
+    WindowOptions, div, px, size,
 };
 use grove_core::CancellationToken;
 use grove_core::I18n;
@@ -56,7 +56,7 @@ use crate::keymap::{
     TogglePartialStaging, ToggleRemoteRefs, ToggleRightDock, ToggleTranslucency, UndoLastCommit,
     ZoomIn, ZoomOut, ZoomReset,
 };
-use crate::platform::select_window_background;
+use crate::platform::{prompt_for_directory, select_window_background};
 use crate::shell::diff_pane::{DiffPaneCallbacks, render_diff_pane};
 use crate::shell::graph_canvas::{render_graph_cell, render_ref_badges};
 use crate::shell::inspector::{InspectorCallbacks, render_inspector_pane};
@@ -1210,18 +1210,11 @@ impl GroveShell {
 
     pub fn prompt_open_repository(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         AppState::record_command_execution("repo.open", cx);
-        let receiver = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: None,
-        });
+        let selection = prompt_for_directory(window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(mut paths))) = receiver.await
-                && let Some(first) = paths.drain(..).next()
-            {
+            if let Some(path) = selection.await {
                 let _ = this.update_in(cx, |shell, window, cx| {
-                    shell.open_repository_path(first, window, cx);
+                    shell.open_repository_path(path, window, cx);
                 });
             }
         })
