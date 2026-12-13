@@ -2,7 +2,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Window, div, px,
@@ -16,6 +16,7 @@ use grove_core::service::{MAX_CODE_FONT_SIZE, MIN_CODE_FONT_SIZE};
 
 use crate::app::AppState;
 use crate::theme::to_hsla;
+use crate::widgets::{button, segment, segments};
 
 pub struct AppearanceSettingsView;
 
@@ -46,6 +47,7 @@ impl Render for AppearanceSettingsView {
             let v_dark = view_weak.clone();
 
             let btn_sys = mode_button(
+                &theme,
                 "mode-system",
                 i18n.t("settings.appearance.mode.system"),
                 current == AppearanceMode::System,
@@ -56,6 +58,7 @@ impl Render for AppearanceSettingsView {
             });
 
             let btn_light = mode_button(
+                &theme,
                 "mode-light",
                 i18n.t("settings.appearance.mode.light"),
                 current == AppearanceMode::Light,
@@ -66,6 +69,7 @@ impl Render for AppearanceSettingsView {
             });
 
             let btn_dark = mode_button(
+                &theme,
                 "mode-dark",
                 i18n.t("settings.appearance.mode.dark"),
                 current == AppearanceMode::Dark,
@@ -78,8 +82,7 @@ impl Render for AppearanceSettingsView {
             setting_row(
                 i18n.t("settings.appearance.mode"),
                 &theme,
-                h_flex()
-                    .gap(px(6.0))
+                segments(&theme)
                     .child(btn_sys)
                     .child(btn_light)
                     .child(btn_dark),
@@ -92,6 +95,7 @@ impl Render for AppearanceSettingsView {
             let v_comp = view_weak.clone();
 
             let btn_comf = mode_button(
+                &theme,
                 "density-comfortable",
                 i18n.t("settings.appearance.density.comfortable"),
                 current == UiDensity::Comfortable,
@@ -102,6 +106,7 @@ impl Render for AppearanceSettingsView {
             });
 
             let btn_comp = mode_button(
+                &theme,
                 "density-compact",
                 i18n.t("settings.appearance.density.compact"),
                 current == UiDensity::Compact,
@@ -114,7 +119,7 @@ impl Render for AppearanceSettingsView {
             setting_row(
                 i18n.t("settings.appearance.density"),
                 &theme,
-                h_flex().gap(px(6.0)).child(btn_comf).child(btn_comp),
+                segments(&theme).child(btn_comf).child(btn_comp),
             )
         };
 
@@ -123,8 +128,7 @@ impl Render for AppearanceSettingsView {
             let v_dec = view_weak.clone();
             let v_inc = view_weak.clone();
 
-            let dec = Button::new("font-dec")
-                .small()
+            let dec = button("font-dec")
                 .label("-")
                 .on_click(move |_, window, cx| {
                     AppState::update_preferences(Some(window), cx, |p| {
@@ -137,8 +141,7 @@ impl Render for AppearanceSettingsView {
                     let _ = v_dec.update(cx, |_, cx| cx.notify());
                 });
 
-            let inc = Button::new("font-inc")
-                .small()
+            let inc = button("font-inc")
                 .label("+")
                 .on_click(move |_, window, cx| {
                     AppState::update_preferences(Some(window), cx, |p| {
@@ -199,11 +202,8 @@ impl Render for AppearanceSettingsView {
     }
 }
 
-fn mode_button(id: &'static str, label: &str, active: bool) -> Button {
-    let btn = Button::new(id)
-        .small()
-        .label(SharedString::from(label.to_string()));
-    if active { btn.primary() } else { btn }
+fn mode_button(theme: &grove_theme::Theme, id: &'static str, label: &str, active: bool) -> Button {
+    segment(id, label.to_owned(), active, theme)
 }
 
 fn setting_row(
@@ -217,8 +217,8 @@ fn setting_row(
         .items_center()
         .px(px(10.0))
         .py(px(8.0))
-        .rounded(px(theme.metrics.control_radius))
-        .bg(to_hsla(theme.colors.bg_muted))
+        .border_b_1()
+        .border_color(to_hsla(theme.colors.border_default))
         .child(
             div()
                 .text_size(px(theme.typography.body_size))
@@ -230,12 +230,39 @@ fn setting_row(
 
 /// Window with a persistent category rail.
 struct Settings {
+    focus: gpui_kit::FocusHandle,
+    owner: gpui_kit::AnyWindowHandle,
     page: usize,
     appearance: gpui_kit::Entity<AppearanceSettingsView>,
     error: Option<String>,
 }
 use grove_core::model::{DiffLayoutPreference, IgnoreWhitespace, Preferences, PullStrategy};
 impl Settings {
+    fn close(
+        &mut self,
+        _: &crate::keymap::CloseRepositoryTab,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // AppKit reports the change of key window asynchronously. Let GPUI
+        // process it before removing the settings window from its registry.
+        if !window.is_window_active()
+            || self
+                .owner
+                .update(cx, |_, owner, _| owner.activate_window())
+                .is_err()
+        {
+            window.remove_window();
+            return;
+        }
+        cx.observe_window_activation(window, |_, window, _| {
+            if !window.is_window_active() {
+                window.remove_window();
+            }
+        })
+        .detach();
+    }
+
     fn choice(
         cx: &Context<Self>,
         id: &'static str,
@@ -247,13 +274,10 @@ impl Settings {
         setting_row(
             label,
             &AppState::global(cx).active_theme,
-            Button::new(id)
-                .small()
-                .label(current)
-                .on_click(move |_, w, cx| {
-                    AppState::update_preferences(Some(w), cx, change);
-                    let _ = weak.update(cx, |_, cx| cx.notify());
-                }),
+            button(id).label(current).on_click(move |_, w, cx| {
+                AppState::update_preferences(Some(w), cx, change);
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            }),
         )
     }
     fn open_file(&mut self, keymap: bool, cx: &mut Context<Self>) {
@@ -294,22 +318,38 @@ impl Render for Settings {
         let app = AppState::global(cx);
         let prefs = &app.prefs;
         let theme = &app.active_theme;
-        let mut rail = v_flex().w(px(160.)).gap(px(6.));
+        let mut rail = v_flex()
+            .h_full()
+            .w(px(170.))
+            .p(px(12.))
+            .gap(px(4.))
+            .bg(to_hsla(theme.colors.bg_sidebar.as_opaque()));
         for (ix, label) in ["Appearance", "Git", "Diff", "Key Bindings", "Advanced"]
             .into_iter()
             .enumerate()
         {
-            let b = Button::new(("settings-category", ix))
+            let b = button(("settings-category", ix))
+                .ghost()
+                .toggled(ix == self.page)
+                .w_full()
+                .h(px(32.))
+                .justify_start()
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.page = ix;
                     this.error = None;
                     cx.notify();
                 }));
-            rail = rail.child(if ix == self.page { b.primary() } else { b });
+            rail = rail.child(if ix == self.page {
+                b.bg(to_hsla(theme.colors.accent_subtle))
+                    .text_color(to_hsla(theme.colors.accent_default))
+            } else {
+                b
+            });
         }
         let mut panel = v_flex()
             .id("settings-panel")
+            .p(px(22.))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -420,7 +460,7 @@ impl Render for Settings {
                     panel = panel.child(e.clone());
                 }
                 let example = r#"{ "bindings": [{ "key": "cmd-g t", "action": "grove::OpenTerminal", "context": "GroveShell && !Input" }] }"#;
-                let edit = Button::new("edit-keymap")
+                let edit = button("edit-keymap")
                     .label("Open keymap.json")
                     .on_click(cx.listener(|this, _, _, cx| this.open_file(true, cx)));
                 let names = app
@@ -443,7 +483,7 @@ impl Render for Settings {
                 } else {
                     "Off"
                 };
-                let open = Button::new("data-dir")
+                let open = button("data-dir")
                     .label("Show data directory")
                     .on_click(cx.listener(|this, _, _, cx| this.open_file(false, cx)));
                 panel
@@ -476,18 +516,33 @@ impl Render for Settings {
         if let Some(err) = &self.error {
             panel = panel.child(err.clone());
         }
-        h_flex()
+        v_flex()
+            .id("settings-window")
+            .track_focus(&self.focus)
+            .role(gpui_kit::Role::Group)
+            .aria_label("Grove Settings")
+            .on_action(cx.listener(Self::close))
             .size_full()
-            .items_start()
-            .bg(to_hsla(theme.colors.bg_app))
-            .text_color(to_hsla(theme.colors.fg_primary))
-            .p(px(20.))
-            .gap(px(20.))
-            .child(rail)
-            .child(panel)
+            .child(
+                gpui_kit::component::TitleBar::new()
+                    .bg(to_hsla(theme.colors.bg_muted))
+                    .child(crate::widgets::heading(theme).child("Grove Settings")),
+            )
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_h_0()
+                    .flex_1()
+                    .items_start()
+                    .bg(to_hsla(theme.colors.bg_card))
+                    .text_color(to_hsla(theme.colors.fg_primary))
+                    .child(rail)
+                    .child(panel),
+            )
     }
 }
-pub fn open_settings_dialog(_window: &mut Window, cx: &mut App) {
+pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
+    let owner = window.window_handle();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             None,
@@ -495,11 +550,15 @@ pub fn open_settings_dialog(_window: &mut Window, cx: &mut App) {
             cx,
         ))),
         window_min_size: Some(size(px(650.), px(410.))),
-        ..Default::default()
+        ..gpui_kit::component::TitleBar::window_options()
     };
-    let task = gpui_kit::open_window(options, cx, |window, cx| {
+    let task = gpui_kit::open_window(options, cx, move |window, cx| {
         window.set_window_title("Grove Settings");
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
         cx.new(|cx| Settings {
+            owner,
+            focus,
             page: 0,
             appearance: cx.new(|_| AppearanceSettingsView::new()),
             error: None,

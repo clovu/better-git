@@ -113,6 +113,10 @@ fn changes_window(cx: &mut TestAppContext) {
     let session = cx
         .update_window(handle.into(), |_, w, cx| {
             shell.update(cx, |s, cx| {
+                let session = s.active_session().unwrap();
+                assert!(!session.read(cx).loading_history);
+                assert!(session.read(cx).history_error.is_none());
+                assert!(session.read(cx).entries.is_empty());
                 s.set_workspace_mode(WorkspaceMode::Changes, w, cx);
                 s.active_session().unwrap()
             })
@@ -145,6 +149,16 @@ fn changes_window(cx: &mut TestAppContext) {
         git(&["ls-files"]),
         "shell/session.rs\nshell/tools.rs\nshell/watch.rs\n"
     );
+    // Reject the first attempt, then resubmit without typing the message again.
+    #[cfg(unix)]
+    let hook = {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = repo.join(".git/no-hooks/pre-commit");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\necho 'Review failed' >&2\nexit 1\n").unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        hook
+    };
     cx.update_window(handle.into(), |_, w, cx| {
         w.press("c", cx);
         w.input("Grove UI smoke", cx);
@@ -152,12 +166,126 @@ fn changes_window(cx: &mut TestAppContext) {
     })
     .unwrap();
     cx.run_until_parked();
+    #[cfg(unix)]
+    {
+        cx.update(|cx| {
+            let s = session.read(cx);
+            assert!(s.changes.snapshot.as_ref().unwrap().base.head.is_none());
+            assert_eq!(s.changes.snapshot.as_ref().unwrap().base.staged.len(), 3);
+            assert_eq!(s.git_output.back().unwrap().exit_code, Some(1));
+            assert!(
+                s.git_output
+                    .back()
+                    .unwrap()
+                    .stderr
+                    .contains("Review failed")
+            );
+        });
+        fs::remove_file(hook).unwrap();
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.render_frame(cx);
+            // The actual Diff widget, not just its panel, disappears after commit.
+            let diff = session
+                .read(cx)
+                .changes
+                .diff_state
+                .read(cx)
+                .focus_handle(cx);
+            assert!(diff.is_rendered(w));
+            diff.focus(w, cx);
+            w.render_frame(cx);
+            assert!(diff.is_focused(w));
+            w.press("cmd-enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
     assert_eq!(git(&["log", "-1", "--format=%s"]), "Grove UI smoke\n");
     assert_eq!(
         git(&["show", "HEAD:shell/watch.rs"]),
         include_str!("watch.rs")
     );
-    assert_eq!(cx.update(|cx| session.read(cx).git_output.len()), 2);
+    cx.update(|cx| {
+        let s = session.read(cx);
+        assert_eq!(s.git_output.len(), if cfg!(unix) { 3 } else { 2 });
+        assert!(s.changes.rows().is_empty());
+        assert_eq!(s.entries.len(), 1);
+    });
+    // A disappearing diff must not break dispatch to the shell after a write.
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.press("cmd-shift-o", cx);
+        assert!(shell.read(cx).showing_welcome);
+        w.render_frame(cx);
+        w.press("cmd-shift-o", cx);
+        assert!(!shell.read(cx).showing_welcome);
+    })
+    .unwrap();
+    // The output and diff share a slot. Numbered focus must swap the visible view,
+    // not simply put focus on a hidden panel.
+    cx.update_window(handle.into(), |_, w, cx| {
+        shell.update(cx, |s, cx| s.focus_area(FocusArea::MainList, w, cx));
+        w.render_frame(cx);
+        for (key, ix) in [("1", 0), ("2", 1), ("3", 2), ("4", 3), ("5", 4), ("f7", 3)] {
+            w.press(key, cx);
+            w.render_frame(cx);
+            let s = shell.read(cx);
+            let focus = &s.panels[ix].read(cx).focus_handle;
+            assert!(
+                focus.is_rendered(w) && focus.contains_focused(w, cx),
+                "{key}"
+            );
+            assert_eq!(s.layout.output, ix == 4);
+        }
+        for (toggle, key, ix) in [
+            ("alt-cmd-1", "1", 0),
+            ("alt-cmd-3", "3", 2),
+            ("alt-cmd-4", "4", 3),
+        ] {
+            w.press(toggle, cx);
+            w.render_frame(cx);
+            let focus = shell.read(cx).panels[ix].read(cx).focus_handle.clone();
+            assert!(!focus.is_rendered(w), "{toggle}");
+            w.press(key, cx);
+            w.render_frame(cx);
+            assert!(
+                focus.is_rendered(w) && focus.contains_focused(w, cx),
+                "{key}"
+            );
+        }
+    })
+    .unwrap();
+    // Both answers to the native prompt must respect the reviewed file and index.
+    let tracked = repo.join("shell/tools.rs");
+    fs::write(&tracked, "temporary edit\n").unwrap();
+    cx.update_window(handle.into(), |_, w, cx| {
+        shell.update(cx, |s, cx| s.focus_area(FocusArea::MainList, w, cx));
+        w.render_frame(cx);
+        w.press("cmd-r", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let index = git(&["write-tree"]);
+    for answer in ["Cancel", "Discard file changes"] {
+        cx.update_window(handle.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.press("backspace", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(cx.pending_prompt().unwrap().0.contains("shell/tools.rs"));
+        cx.simulate_prompt_answer(answer);
+        cx.run_until_parked();
+        assert_eq!(git(&["write-tree"]), index);
+        assert_eq!(
+            fs::read_to_string(&tracked).unwrap(),
+            if answer == "Cancel" {
+                "temporary edit\n"
+            } else {
+                include_str!("tools.rs")
+            }
+        );
+    }
     let start = Instant::now();
     fs::write(repo.join("external"), "hello").unwrap();
     loop {

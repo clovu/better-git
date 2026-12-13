@@ -1,11 +1,16 @@
 //! Working tree file list, preview, and index actions.
 
 use crate::keymap::{IgnoreSelected, ToggleFileTree};
+use crate::widgets::{
+    button, file_badge, heading, icon_button, metadata, segment, segments, toolbar,
+};
 use gpui_kit::TestSupportExt as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::diff::DiffFile;
 use gpui_kit::component::menu::ContextMenuExt;
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, InteractiveElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
@@ -17,10 +22,12 @@ struct FileDrag {
     files: std::rc::Rc<Vec<Change>>,
 }
 impl gpui_kit::Render for FileDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui_kit::IntoElement {
         div()
-            .bg(gpui_kit::rgb(0x384454))
-            .text_color(gpui_kit::white())
+            .bg(to_hsla(
+                AppState::global(cx).active_theme.colors.bg_elevated,
+            ))
+            .text_color(to_hsla(AppState::global(cx).active_theme.colors.fg_primary))
             .p(px(6.))
             .child(format!("{} · {}", self.files.len(), self.files[0].path))
     }
@@ -33,7 +40,7 @@ use super::diff_pane::{DiffPaneCallbacks, DiffPaneData, render_diff_pane};
 use super::session::RepoTabSession;
 use super::{GroveShell, render_no_repo_state};
 use crate::app::AppState;
-use crate::keymap::{DiscardFile, RefreshRepository, ToggleFileStaging};
+use crate::keymap::{DiscardFile, ToggleFileStaging};
 use crate::theme::to_hsla;
 use crate::widgets::render_empty_state;
 
@@ -68,59 +75,57 @@ pub(super) fn render_list(
         f.group == ChangeGroup::Conflicted
             || (f.group == ChangeGroup::Staged) != (files[0].group == ChangeGroup::Staged)
     });
-    let toolbar = h_flex()
-        .p(px(6.0))
-        .gap(px(6.0))
+    let header = toolbar(theme)
+        .child(heading(theme).flex_1().child("Files"))
         .child(
-            Button::new("changes-refresh")
-                .xsmall()
-                .icon(gpui_kit::component::IconName::RefreshCw)
-                .disabled(busy)
-                .tooltip(i18n.t("changes.refresh").to_owned())
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(RefreshRepository), cx)),
-        )
-        .flex_wrap()
-        .child(
-            Button::new("tree")
-                .xsmall()
-                .label(
-                    i18n.t(if state.tree {
-                        "changes.flat"
-                    } else {
-                        "changes.tree"
-                    })
-                    .to_owned(),
-                )
-                .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleFileTree), cx)),
+            icon_button(
+                "tree",
+                if state.tree {
+                    IconName::List
+                } else {
+                    IconName::ListTree
+                },
+                i18n.t(if state.tree {
+                    "changes.flat"
+                } else {
+                    "changes.tree"
+                })
+                .to_owned(),
+            )
+            .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleFileTree), cx)),
         )
         .child(
-            Button::new("file-stage")
-                .xsmall()
-                .label(format!("{} ({})", i18n.t(stage_key), files.len()))
+            icon_button(
+                "discard-file",
+                IconName::Undo2,
+                i18n.t("discard.file_hint").to_owned(),
+            )
+            .disabled(!has_git || !state.can_discard(false))
+            .on_click(|_, w, cx| w.dispatch_action(Box::new(DiscardFile), cx)),
+        )
+        .child(
+            button("file-stage")
+                .label(if files.len() > 1 {
+                    format!("{} ({})", i18n.t(stage_key), files.len())
+                } else {
+                    i18n.t(stage_key).to_owned()
+                })
+                .tooltip("Stage or unstage selected files  Space")
                 .disabled(
                     busy || mixed
                         || state.status_error.is_some()
                         || !has_git
                         || !selected.is_some_and(|r| r.group != ChangeGroup::Conflicted),
                 )
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleFileStaging), cx)),
-        )
-        .child(
-            Button::new("discard-file")
-                .xsmall()
-                .danger()
-                .label(i18n.t("discard.action").to_owned())
-                .tooltip(i18n.t("discard.file_hint").to_owned())
-                .disabled(!has_git || !state.can_discard(false))
-                .on_click(|_, window, cx| window.dispatch_action(Box::new(DiscardFile), cx)),
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleFileStaging), cx)),
         );
-
-    let mut pane = v_flex().size_full().min_h_0().child(toolbar);
+    let mut pane = v_flex().size_full().min_h_0().child(header);
     if let Some(message) = state.status_error.as_ref().or(state.write_error.as_ref()) {
         pane = pane.child(
             div()
                 .p(px(8.0))
                 .text_size(px(theme.typography.caption_size))
+                .text_color(to_hsla(theme.colors.status_danger))
                 .child(message.clone()),
         );
     }
@@ -182,13 +187,17 @@ pub(super) fn render_list(
                     }
                 })
                 .h(px(row_height))
+                .flex_shrink_0()
                 .px(px(10.0))
                 .bg(to_hsla(theme.colors.bg_muted))
                 .text_size(px(theme.typography.caption_size))
                 .text_color(to_hsla(theme.colors.fg_secondary))
                 .flex()
                 .items_center()
-                .child(format!("{} ({count})", i18n.t(key))),
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .gap(px(6.))
+                .child(i18n.t(key).to_owned())
+                .child(metadata(theme).child(count.to_string())),
         );
         let mut last: Vec<&str> = Vec::new();
         for (ix, change) in state
@@ -218,6 +227,7 @@ pub(super) fn render_list(
                                 .test_support()
                                 .pl(px(10. + depth as f32 * 14.))
                                 .h(px(row_height))
+                                .flex_shrink_0()
                                 .cursor_pointer()
                                 .text_color(to_hsla(theme.colors.fg_secondary))
                                 .child(format!("{} {dir}/", if closed { "▸" } else { "▾" }))
@@ -277,24 +287,48 @@ pub(super) fn render_list(
             let ignore = i18n.t("changes.ignore").to_owned();
             let row = h_flex()
                 .id(("change-row", ix))
+                .role(gpui_kit::Role::Button)
+                .aria_label(format!("{group:?} · {badge} · {}", change.path))
+                .aria_selected(is_selected)
                 .test_support()
                 .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
                 .h(px(row_height))
+                .flex_shrink_0()
                 .w_full()
                 .min_w_0()
-                .pl(px(10. + last.len() as f32 * 14.))
+                .pl(px(12.
+                    + if state.tree {
+                        last.len().min(8) as f32 * 14.
+                    } else {
+                        0.
+                    }))
+                .pr(px(10.))
                 .gap(px(8.0))
                 .items_center()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .hover(move |s| if is_selected { s } else { s.bg(hover) })
+                .child(file_badge(change.kind, badge, theme))
                 .child(
                     div()
-                        .w(px(16.0))
-                        .flex_shrink_0()
-                        .text_color(to_hsla(theme.colors.fg_secondary))
-                        .child(badge),
+                        .min_w_0()
+                        .max_w(gpui_kit::relative(0.72))
+                        .truncate()
+                        .child(name.to_owned()),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(label))
+                .child(metadata(theme).flex_1().min_w_0().truncate().child(
+                    if let Some(old) = &change.old_path {
+                        format!("← {old}")
+                    } else if state.tree {
+                        String::new()
+                    } else {
+                        change
+                            .path
+                            .rsplit_once('/')
+                            .map(|p| p.0.to_owned())
+                            .unwrap_or_default()
+                    },
+                ))
+                .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
                 .on_click(move |e, window, cx| {
                     if let Some(weak) = &weak {
                         let m = e.modifiers();
@@ -303,14 +337,21 @@ pub(super) fn render_list(
                         });
                     }
                 });
-            let row = if is_selected { row.bg(hover) } else { row };
+            let row = if is_selected {
+                row.bg(to_hsla(theme.colors.accent_subtle))
+            } else {
+                row
+            };
             list = list.child(row.context_menu(move |menu, w, cx| {
                 if !is_selected && let Some(weak) = &context {
                     let _ = weak.update(cx, |shell, cx| shell.select_change(ix, w, cx));
                 }
-                let menu = menu
-                    .menu(stage.clone(), Box::new(ToggleFileStaging))
-                    .menu(discard.clone(), Box::new(DiscardFile));
+                let menu = menu.menu(stage.clone(), Box::new(ToggleFileStaging));
+                let menu = if group == ChangeGroup::Staged {
+                    menu
+                } else {
+                    menu.menu(discard.clone(), Box::new(DiscardFile))
+                };
                 if group == ChangeGroup::Untracked {
                     menu.menu(ignore.clone(), Box::new(IgnoreSelected))
                 } else {
@@ -348,26 +389,25 @@ pub(super) fn render_preview(
             theme,
         );
     }
-    let mut scopes = h_flex().p(px(6.0)).gap(px(4.0));
+    let mut scopes = segments(theme);
     for (scope, key) in [
         (DiffScopePreference::All, "changes.all"),
         (DiffScopePreference::Unstaged, "changes.unstaged"),
         (DiffScopePreference::Staged, "changes.staged"),
     ] {
         let weak = shell.clone();
-        let btn = Button::new(key).xsmall().label(i18n.t(key).to_owned());
-        let btn = if state.scope == scope {
-            btn.primary()
-        } else {
-            btn
-        };
+        let btn = segment(key, i18n.t(key).to_owned(), state.scope == scope, theme);
         scopes = scopes.child(btn.on_click(move |_, window, cx| {
             if let Some(weak) = &weak {
                 let _ = weak.update(cx, |shell, cx| shell.set_change_scope(scope, window, cx));
             }
         }));
     }
-    scopes = scopes.child(super::partial::controls(state, shell, cx));
+    let scopes = toolbar(theme)
+        .flex_wrap()
+        .justify_between()
+        .child(scopes)
+        .child(super::partial::controls(state, shell, cx));
     let preview = if let Some(err) = &state.diff_error {
         render_empty_state(
             i18n.t("changes.diff_failed").to_owned(),
@@ -423,8 +463,8 @@ pub(super) fn render_output(
         );
     };
     let filter = shell.clone();
-    let toggle = Button::new("filter-errors")
-        .xsmall()
+    let toggle = button("filter-errors")
+        .ghost()
         .label(
             i18n.t(if session.failures_only {
                 "git_output.all"
@@ -443,13 +483,30 @@ pub(super) fn render_output(
                 });
             }
         });
+    let no_failures =
+        session.failures_only && session.git_output.iter().all(|r| r.exit_code == Some(0));
     v_flex()
         .size_full()
-        .p(px(8.0))
-        .child(h_flex().child(toggle))
+        .child(
+            toolbar(theme)
+                .child(
+                    heading(theme)
+                        .flex_1()
+                        .child(i18n.t("statusbar.git_output").to_owned()),
+                )
+                .child(toggle),
+        )
+        .children(no_failures.then(|| {
+            metadata(theme)
+                .p(px(16.))
+                .child(i18n.t("git_output.no_failures").to_owned())
+        }))
         .child(
             v_flex()
                 .id("change-command-log")
+                .p(px(12.))
+                .font_family(theme.typography.mono_font_family.clone())
+                .text_size(px(theme.typography.secondary_size))
                 .flex_1()
                 .min_h_0()
                 .w_full()
@@ -486,6 +543,11 @@ pub(super) fn render_output(
                                 .child(
                                     div()
                                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                        .text_color(to_hsla(if record.exit_code == Some(0) {
+                                            theme.colors.fg_primary
+                                        } else {
+                                            theme.colors.status_danger
+                                        }))
                                         .child(record.command_line.clone()),
                                 )
                                 .child(div().text_color(to_hsla(theme.colors.fg_secondary)).child(
@@ -506,6 +568,9 @@ pub(super) fn render_output(
                             let command = record.command_line.clone();
                             let label = i18n.t("git_output.copy").to_owned();
                             row.id(("command-log", ix))
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(record.command_line.clone())
+                                .aria_expanded(expanded)
                                 .cursor_pointer()
                                 .on_click(move |_, _, cx| {
                                     if let Some(weak) = &weak {
@@ -739,6 +804,7 @@ impl GroveShell {
                 .scroll_to_item(offset + prefix[..ix].iter().filter(|r| state.visible(r)).count());
             true
         });
+        self.show_diff(window, cx);
         if changed {
             self.reload_change_diff(session, window, cx);
         } else {
@@ -763,6 +829,7 @@ impl GroveShell {
             s.changes.force_large = false;
             true
         });
+        self.show_diff(window, cx);
         if changed {
             self.reload_change_diff(session, window, cx);
         }

@@ -50,7 +50,7 @@ fn main() -> ExitCode {
     let cli_repo_path = cli_args.repo_path;
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
 

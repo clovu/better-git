@@ -2,7 +2,11 @@
 
 A keyboard-first, professional Git client for heavy Git users. Built with Rust and gpui, MIT licensed.
 
-> **Status: M2 implemented and tested in a headless GPUI window.** Grove can browse history, preview diffs, stage or unstage files, hunks and selected lines, and commit staged changes. Discard and Undo Last Commit are available. Open repositories now refresh automatically after external edits and Git operations.
+> **Status: M2.** Grove can browse history, preview diffs, stage or unstage files, hunks and selected lines, and commit staged changes. Discard and Undo Last Commit are available. Open repositories now refresh automatically after external edits and Git operations.
+
+**History** places the commit graph beside the inspector, with the diff below both. Select a reference to filter history without checking out a branch. **Changes** keeps files and the commit composer together on the left, with a full-height preview on the right. Drag a separator to resize a pane. The branch sidebar starts collapsed in Changes and in narrow History windows.
+
+Press `1`–`5` to focus branches, list, inspector/composer, diff or Git Output. Use `⌥⌘1`, `⌥⌘3` and `⌥⌘4` to toggle branches, details or preview. Git Output shares the preview area; press `4` to return to the diff.
 
 Press **⌘K** to open the commit composer and **⌘Enter** to submit. **Amend** (⌘⇧A) includes staged changes; **Reword** changes only the previous commit message. Both require confirmation. Sign-off adds a `Signed-off-by` trailer, independent of Git signing. Grove uses your Git hooks and signing configuration and shows failures below the editor.
 
@@ -71,7 +75,7 @@ Every existing client has a visible gap. We surveyed community discussions and m
 |---|---|
 | [01 · Product requirements](docs/01-product-requirements.md) | Positioning, users, functional and non-functional requirements, open questions |
 | [02 · Architecture](docs/02-architecture.md) | Crate layout, dependency rules, data flow, license compliance, decision records |
-| [03 · UI / UX design](docs/03-ui-design.md) | Layout, view specifications, interaction, theme, key bindings |
+| [03 · UI / UX design](docs/03-ui-design.md) | M2 workspaces, interactions, theme and shortcuts; proposals for later milestones |
 | [04 · Storage model](docs/04-storage-model.md) | SQLite connection rules, schema, preferences file, credentials |
 | [05 · Roadmap](docs/05-roadmap.md) | Milestones, acceptance criteria, cut order, risks |
 | [Research: pain points](docs/research/pain-points.md) | Pain point categories and the capability ranking |

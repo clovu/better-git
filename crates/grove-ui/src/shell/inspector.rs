@@ -1,15 +1,18 @@
-//! Commit Details Inspector pane (`FR-HIST-03`, `FR-HIST-04`, `docs/03-ui-design.md` §3.4).
+//! Commit Details Inspector pane (`FR-HIST-03`, `FR-HIST-04`, `docs/03-ui-design.md` §3.3).
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use crate::widgets::{button, file_badge, heading, icon_button, metadata, toolbar};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, ClipboardItem, Div, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use grove_core::I18n;
-use grove_core::model::{ChangedFile, CommitDetails, CommitId, FileChangeKind};
+use grove_core::model::{ChangedFile, CommitDetails, CommitId};
 use grove_theme::Theme;
 
 use crate::shell::session::RepoTabSession;
@@ -75,7 +78,7 @@ fn render_commit_details(
 ) -> Div {
     let summary = &details.summary_info;
     let full_sha = summary.id.to_hex();
-    let short_sha = summary.id.short_hex();
+
     let sha_for_copy = full_sha.clone();
     let now_secs = now_unix_seconds();
 
@@ -83,12 +86,14 @@ fn render_commit_details(
     let author_utc = format_utc_timestamp(summary.author_time);
     let committer_utc = format_utc_timestamp(summary.committer_time);
 
-    let copy_btn = Button::new("inspector-copy-sha")
-        .xsmall()
-        .label(SharedString::from(i18n.t("inspector.copy_sha").to_string()))
-        .on_click(move |_, _window, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(sha_for_copy.clone()));
-        });
+    let copy_btn = icon_button(
+        "inspector-copy-sha",
+        IconName::Copy,
+        i18n.t("inspector.copy_sha").to_owned(),
+    )
+    .on_click(move |_, _window, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(sha_for_copy.clone()));
+    });
 
     let mut parents_row = h_flex().items_center().gap(px(6.0)).flex_wrap();
     if summary.parents.is_empty() {
@@ -134,13 +139,19 @@ fn render_commit_details(
                 short
             };
 
-            chip = chip.child(label).on_click(move |event, window, cx| {
-                if event.modifiers().platform {
-                    on_jump_commit(parent_id, window, cx);
-                } else {
-                    on_select_parent(p_ix, window, cx);
-                }
-            });
+            chip = chip
+                .tooltip(|w, cx| Tooltip::new("Compare with parent · ⌘-click to jump").build(w, cx))
+                .role(gpui_kit::Role::Button)
+                .aria_label(label.clone())
+                .aria_selected(is_active_parent)
+                .child(label)
+                .on_click(move |event, window, cx| {
+                    if event.modifiers().platform {
+                        on_jump_commit(parent_id, window, cx);
+                    } else {
+                        on_select_parent(p_ix, window, cx);
+                    }
+                });
             parents_row = parents_row.child(chip);
         }
     }
@@ -148,56 +159,22 @@ fn render_commit_details(
     let show_separate_committer = details.committer_name != summary.author_name
         || details.committer_email != summary.author_email;
 
-    let mut meta_card = v_flex()
-        .w_full()
-        .gap(px(6.0))
-        .p(px(10.0))
-        .rounded(px(6.0))
-        .bg(to_hsla(theme.colors.bg_muted))
-        .border_1()
-        .border_color(to_hsla(theme.colors.border_default))
+    let header = toolbar(theme)
+        .child(heading(theme).flex_1().child("Commit"))
         .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap(px(6.0))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .text_size(px(theme.typography.caption_size))
-                                .text_color(to_hsla(theme.colors.fg_tertiary))
-                                .child(SharedString::from(
-                                    i18n.t("inspector.commit_sha").to_string(),
-                                )),
-                        )
-                        .child(
-                            div()
-                                .px(px(6.0))
-                                .py(px(1.5))
-                                .rounded(px(4.0))
-                                .bg(to_hsla(theme.colors.bg_card))
-                                .text_size(px(theme.typography.caption_size))
-                                .text_color(to_hsla(theme.colors.fg_primary))
-                                .child(format!(
-                                    "{short_sha} ({})",
-                                    &full_sha[..12.min(full_sha.len())]
-                                )),
-                        ),
-                )
-                .child(copy_btn),
+            metadata(theme)
+                .font_family(theme.typography.mono_font_family.clone())
+                .child(full_sha[..12].to_owned()),
         )
-        .child(render_meta_row(
-            i18n.t("inspector.author"),
-            &format!(
-                "{} <{}> · {author_rel} ({author_utc})",
-                summary.author_name, summary.author_email
-            ),
-            theme,
-        ));
+        .child(copy_btn);
+    let mut meta_card = v_flex().w_full().gap(px(8.)).child(render_meta_row(
+        i18n.t("inspector.author"),
+        &format!(
+            "{} <{}> · {author_rel} ({author_utc})",
+            summary.author_name, summary.author_email
+        ),
+        theme,
+    ));
 
     if show_separate_committer {
         meta_card = meta_card.child(render_meta_row(
@@ -226,22 +203,21 @@ fn render_commit_details(
             .child(parents_row),
     );
 
-    // Full commit message card
-    let message_text = details.message.trim_end();
-    let message_card = v_flex()
-        .w_full()
-        .p(px(10.0))
-        .rounded(px(6.0))
-        .bg(to_hsla(theme.colors.bg_muted))
-        .border_1()
-        .border_color(to_hsla(theme.colors.border_default))
-        .child(
+    let message = details.message.trim_end();
+    let (subject, body) = message.split_once('\n').unwrap_or((message, ""));
+    let mut message_card = v_flex().w_full().gap(px(6.)).child(
+        div()
+            .text_size(px(theme.typography.view_title_size))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .child(subject.to_owned()),
+    );
+    if !body.trim().is_empty() {
+        message_card = message_card.child(
             div()
-                .w_full()
-                .text_size(px(theme.typography.body_size))
-                .text_color(to_hsla(theme.colors.fg_primary))
-                .child(SharedString::from(message_text.to_string())),
+                .text_size(px(theme.typography.secondary_size))
+                .child(body.trim().to_owned()),
         );
+    }
 
     // Changed files header + list
     let total_adds: u32 = details.files.iter().map(|f| f.additions).sum();
@@ -283,10 +259,15 @@ fn render_commit_details(
                 ),
         )
         .child({
-            let btn = Button::new("inspector-all-files")
-                .xsmall()
-                .label(SharedString::from("All Files"));
-            let btn = if all_selected { btn.primary() } else { btn };
+            let btn = button("inspector-all-files")
+                .ghost()
+                .label("All Files")
+                .toggled(all_selected)
+                .text_color(to_hsla(if all_selected {
+                    theme.colors.fg_secondary
+                } else {
+                    theme.colors.accent_default
+                }));
             btn.on_click(move |_, window, cx| {
                 on_select_all(None, window, cx);
             })
@@ -323,15 +304,23 @@ fn render_commit_details(
         }
     }
 
-    div().size_full().child(
+    v_flex().size_full().child(header).child(
         v_flex()
             .id("inspector-scroll-container")
-            .size_full()
+            .w_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
-            .p(px(10.0))
-            .gap(px(8.0))
-            .child(meta_card)
-            .child(message_card)
+            .p(px(14.))
+            .gap(px(12.))
+            .child(message_card.flex_shrink_0())
+            .child(meta_card.flex_shrink_0())
+            .child(
+                div()
+                    .h(px(1.))
+                    .w_full()
+                    .bg(to_hsla(theme.colors.border_default)),
+            )
             .child(files_header)
             .child(files_list),
     )
@@ -368,14 +357,6 @@ fn render_changed_file_row(
     theme: &Theme,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> gpui_kit::Stateful<Div> {
-    let badge_color = match file.kind {
-        FileChangeKind::Added => theme.colors.git_added,
-        FileChangeKind::Modified | FileChangeKind::TypeChange => theme.colors.git_modified,
-        FileChangeKind::Deleted => theme.colors.git_deleted,
-        FileChangeKind::Renamed | FileChangeKind::Copied => theme.colors.git_renamed,
-        FileChangeKind::Submodule => theme.colors.accent_default,
-    };
-
     let display_path = if let Some(old) = &file.old_path
         && old != &file.path
     {
@@ -392,6 +373,9 @@ fn render_changed_file_row(
 
     h_flex()
         .id(("inspector-file-row", ix))
+        .role(gpui_kit::Role::Button)
+        .aria_label(display_path.clone())
+        .aria_selected(is_selected)
         .w_full()
         .min_h(px((row_height - 2.0).max(22.0)))
         .px(px(6.0))
@@ -410,31 +394,24 @@ fn render_changed_file_row(
                 .min_w_0()
                 .items_center()
                 .gap(px(6.0))
+                .child(file_badge(file.kind, file.kind.badge_letter(), theme))
                 .child(
                     div()
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .flex_shrink_0()
-                        .rounded(px(3.0))
-                        .bg(to_hsla(theme.colors.bg_muted))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(theme.typography.caption_size - 0.5))
-                        .font_weight(gpui_kit::FontWeight::BOLD)
-                        .text_color(to_hsla(badge_color))
-                        .child(file.kind.badge_letter()),
-                )
-                .child(
-                    div()
-                        .flex_1()
                         .min_w_0()
+                        .max_w(gpui_kit::relative(0.72))
                         .truncate()
-                        .text_size(px(theme.typography.body_size - 0.5))
-                        .text_color(to_hsla(theme.colors.fg_primary))
-                        .child(display_path),
-                ),
+                        .text_size(px(theme.typography.secondary_size))
+                        .child(file.path.rsplit('/').next().unwrap_or_default().to_owned()),
+                )
+                .children(file.path.rsplit_once('/').map(|(folder, _)| {
+                    metadata(theme)
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .child(folder.to_owned())
+                })),
         )
+        .tooltip(move |w, cx| Tooltip::new(display_path.clone()).build(w, cx))
         .child(
             h_flex()
                 .flex_shrink_0()
@@ -463,24 +440,5 @@ fn render_changed_file_row(
 }
 
 fn render_empty_inspector(title: &str, subtitle: &str, theme: &Theme) -> Div {
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .p(px(20.0))
-        .gap(px(6.0))
-        .child(
-            div()
-                .text_size(px(theme.typography.view_title_size))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .text_color(to_hsla(theme.colors.fg_primary))
-                .child(SharedString::from(title.to_string())),
-        )
-        .child(
-            div()
-                .max_w(px(260.0))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_secondary))
-                .child(SharedString::from(subtitle.to_string())),
-        )
+    crate::widgets::render_empty_state(title.to_owned(), subtitle.to_owned(), None, theme)
 }

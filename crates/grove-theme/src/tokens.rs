@@ -403,10 +403,10 @@ impl Default for Metrics {
             control_radius: 6.0,
             card_radius: 10.0,
             overlay_radius: 12.0,
-            title_bar_height: 34.0,
-            toolbar_height: 36.0,
-            row_height_comfortable: 28.0,
-            row_height_compact: 24.0,
+            title_bar_height: 48.0,
+            toolbar_height: 42.0,
+            row_height_comfortable: 32.0,
+            row_height_compact: 26.0,
             border_width: 1.0,
             focus_ring_width: 2.0,
         }
@@ -431,10 +431,10 @@ impl Default for Typography {
     fn default() -> Self {
         Self {
             ui_font_family: ".SystemUIFont".to_string(),
-            mono_font_family: "SF Mono".to_string(),
+            mono_font_family: "Menlo".to_string(),
             body_size: 13.0,
             secondary_size: 12.0,
-            caption_size: 11.0,
+            caption_size: 11.5,
             view_title_size: 15.0,
             dialog_title_size: 17.0,
             code_size: 12.0,

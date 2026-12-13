@@ -71,3 +71,120 @@ pub fn render_empty_state(
 
     container
 }
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::{ElementId, FontWeight};
+use grove_core::model::FileChangeKind;
+
+/// Shared control geometry, independent of the list density setting.
+pub const CONTROL: f32 = 26.;
+pub const INSET: f32 = 12.;
+
+pub fn glyph(name: IconName) -> Icon {
+    Icon::new(name).with_size(px(15.)).flex_shrink_0()
+}
+
+pub fn button(id: impl Into<ElementId>) -> Button {
+    Button::new(id)
+        .small()
+        .h(px(CONTROL))
+        .px(px(9.))
+        .text_size(px(12.))
+}
+
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    label: impl Into<SharedString>,
+) -> Button {
+    let label = label.into();
+    Button::new(id)
+        .ghost()
+        .small()
+        .size(px(CONTROL))
+        .icon(glyph(name))
+        .accessibility_label(label.clone())
+        .tooltip(label)
+}
+
+pub fn segments(theme: &Theme) -> Div {
+    h_flex()
+        .flex_shrink_0()
+        .p(px(2.))
+        .gap(px(2.))
+        .rounded(px(theme.metrics.control_radius + 2.))
+        .bg(to_hsla(theme.colors.bg_active))
+}
+
+pub fn segment(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    active: bool,
+    theme: &Theme,
+) -> Button {
+    let b = button(id).ghost().toggled(active).label(label).h(px(24.));
+    if active {
+        b.bg(to_hsla(theme.colors.bg_elevated))
+            .text_color(to_hsla(theme.colors.fg_primary))
+            .font_weight(FontWeight::SEMIBOLD)
+    } else {
+        b.text_color(to_hsla(theme.colors.fg_secondary))
+    }
+}
+
+pub fn toolbar(theme: &Theme) -> Div {
+    h_flex()
+        .w_full()
+        .flex_shrink_0()
+        .min_h(px(theme.metrics.toolbar_height))
+        .px(px(INSET))
+        .py(px(6.))
+        .items_center()
+        .gap(px(8.))
+        .border_b_1()
+        .border_color(to_hsla(theme.colors.border_default))
+}
+
+pub fn heading(theme: &Theme) -> Div {
+    div()
+        .min_w_0()
+        .truncate()
+        .text_size(px(theme.typography.body_size))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(to_hsla(theme.colors.fg_primary))
+}
+
+pub fn metadata(theme: &Theme) -> Div {
+    div()
+        .text_size(px(theme.typography.caption_size))
+        .text_color(to_hsla(theme.colors.fg_secondary))
+}
+
+pub fn file_badge(kind: FileChangeKind, letter: &'static str, theme: &Theme) -> Div {
+    let c = &theme.colors;
+    let color = match letter {
+        "!" => c.git_conflict,
+        "?" => c.git_untracked,
+        _ => match kind {
+            FileChangeKind::Added => c.git_added,
+            FileChangeKind::Modified | FileChangeKind::TypeChange => c.git_modified,
+            FileChangeKind::Deleted => c.git_deleted,
+            FileChangeKind::Renamed | FileChangeKind::Copied => c.git_renamed,
+            FileChangeKind::Submodule => c.accent_default,
+        },
+    };
+    let color = to_hsla(color);
+    h_flex()
+        .size(px(18.))
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .bg(color.opacity(0.12))
+        .text_color(color)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(theme.typography.caption_size))
+        .child(letter)
+}

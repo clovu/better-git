@@ -1,7 +1,4 @@
-//! Main window shell: transparent macOS `TitleBar`, repository tab bar,
-//! Welcome screen, five-area `DockArea`, `StatusBar`, system-appearance tracking,
-//! streaming commit history, and global keyboard action dispatch
-//! (`docs/03-ui-design.md` §2–§3, `FR-REPO-01..03`, `FR-HIST-01..04, 10`, `FR-DIFF-01..05, 10, 11`).
+//! Window shell, repository sessions, and keyboard action dispatch.
 
 mod changes;
 mod composer;
@@ -13,6 +10,7 @@ pub mod session;
 mod tools;
 mod watch;
 pub mod welcome;
+mod workspace;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -20,19 +18,18 @@ use std::process::Command;
 use std::rc::Rc;
 use std::time::Instant;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::{DiffMode, DiffState};
-use gpui_kit::component::dock::{
-    BasePanel, DockArea, DockLayout, DockPlacement, DockSkin, Panel, PanelEvent, panel_handle,
-};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::status_bar::StatusBar;
+use workspace::Layout;
+
 use gpui_kit::component::{Sizable as _, TitleBar, h_flex, v_flex, v_virtual_list};
 use gpui_kit::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathPromptOptions, Render, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Subscription, WeakEntity, Window, WindowBounds, WindowOptions, div, px, size,
+    App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
+    ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    WeakEntity, Window, WindowBounds, WindowOptions, div, px, size,
 };
 use grove_core::CancellationToken;
 use grove_core::I18n;
@@ -65,9 +62,9 @@ use crate::shell::welcome::{WelcomeCallbacks, render_welcome_screen};
 use crate::theme::to_hsla;
 use crate::util::time::{format_relative_seconds, now_unix_seconds};
 use crate::views::{open_command_palette, open_settings_dialog, open_shortcuts_dialog};
-use crate::widgets::{render_empty_state, render_shortcut_pill};
+use crate::widgets::{button, glyph, heading, metadata, render_empty_state, toolbar};
 
-/// Shared reactive pointers read by dock `AreaPanel`s without re-entrant borrows on `GroveShell`.
+/// Shared reactive pointers read by `AreaPanel`s without re-entrant borrows on `GroveShell`.
 #[derive(Clone)]
 struct ShellShared {
     workspace_mode: Rc<Cell<WorkspaceMode>>,
@@ -76,7 +73,7 @@ struct ShellShared {
     shell: Rc<RefCell<Option<WeakEntity<GroveShell>>>>,
 }
 
-/// Dock panel wrapper representing one of Grove's five numbered focus areas (`1`–`5`).
+/// Panel wrapper representing one of Grove's five numbered focus areas (`1`–`5`).
 pub struct AreaPanel {
     area: FocusArea,
     panel_id_name: &'static str,
@@ -98,27 +95,7 @@ impl AreaPanel {
             shared,
         }
     }
-
-    fn title_key(&self) -> &'static str {
-        let mode = self.shared.workspace_mode.get();
-        area_title_key(self.area, mode)
-    }
 }
-
-impl BasePanel for AreaPanel {
-    fn panel_name(&self) -> &'static str {
-        self.panel_id_name
-    }
-}
-
-impl Panel for AreaPanel {
-    fn tab_name(&self, cx: &App) -> Option<SharedString> {
-        let i18n = &AppState::global(cx).i18n;
-        Some(SharedString::from(i18n.t(self.title_key()).to_string()))
-    }
-}
-
-impl EventEmitter<PanelEvent> for AreaPanel {}
 
 impl Focusable for AreaPanel {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
@@ -137,7 +114,7 @@ impl Render for AreaPanel {
             self.focus_handle.is_focused(window) || self.shared.active_focus.get() == self.area;
 
         let row_h = theme.row_height(density);
-        let shared_for_click = self.shared.clone();
+
         let area = self.area;
         let focus_handle = self.focus_handle.clone();
         let session_ent = self.shared.active_session.borrow().clone();
@@ -146,7 +123,7 @@ impl Render for AreaPanel {
 
         let content: Div = match self.area {
             FocusArea::Sidebar => render_sidebar_panel(
-                mode,
+                is_focused,
                 session_ent.as_ref(),
                 shell_weak.clone(),
                 row_h,
@@ -252,12 +229,6 @@ impl Render for AreaPanel {
             ),
         };
 
-        let ring_color = if is_focused {
-            to_hsla(theme.colors.focus_ring)
-        } else {
-            to_hsla(theme.colors.border_default)
-        };
-
         let bg_color = if self.area == FocusArea::Sidebar {
             if state.effective_translucency() {
                 to_hsla(theme.colors.bg_sidebar)
@@ -270,6 +241,8 @@ impl Render for AreaPanel {
 
         div()
             .id(self.panel_id_name)
+            .role(gpui_kit::Role::Group)
+            .aria_label(i18n.t(area_title_key(area, mode)).to_owned())
             .track_focus(&self.focus_handle)
             .key_context(
                 if mode == WorkspaceMode::Changes && area == FocusArea::MainList {
@@ -289,10 +262,14 @@ impl Render for AreaPanel {
             )
             .size_full()
             .bg(bg_color)
-            .border_1()
-            .border_color(ring_color)
+            .overflow_hidden()
+            .border_t_1()
+            .border_color(if is_focused {
+                to_hsla(theme.colors.focus_ring)
+            } else {
+                to_hsla(theme.colors.border_default)
+            })
             .on_click(move |_, window, cx| {
-                shared_for_click.active_focus.set(area);
                 if !focus_handle.contains_focused(window, cx) {
                     focus_handle.focus(window, cx);
                 }
@@ -302,7 +279,7 @@ impl Render for AreaPanel {
 }
 
 fn render_sidebar_panel(
-    mode: WorkspaceMode,
+    focused: bool,
     session_ent: Option<&Entity<RepoTabSession>>,
     shell_weak: Option<WeakEntity<GroveShell>>,
     row_height: f32,
@@ -310,101 +287,19 @@ fn render_sidebar_panel(
     theme: &Theme,
     cx: &App,
 ) -> Div {
-    let history_btn = Button::new("sidebar-ws-history")
-        .xsmall()
-        .label(SharedString::from(i18n.t("workspace.history").to_string()));
-    let history_btn = if mode == WorkspaceMode::History {
-        history_btn.primary()
-    } else {
-        history_btn
-    }
-    .on_click(|_, window, cx| {
-        window.dispatch_action(Box::new(SwitchToHistory), cx);
-    });
-
-    let changes_btn = Button::new("sidebar-ws-changes")
-        .xsmall()
-        .label(SharedString::from(i18n.t("workspace.changes").to_string()));
-    let changes_btn = if mode == WorkspaceMode::Changes {
-        changes_btn.primary()
-    } else {
-        changes_btn
-    }
-    .on_click(|_, window, cx| {
-        window.dispatch_action(Box::new(SwitchToChanges), cx);
-    });
-
-    let workspace_switcher = v_flex()
-        .w_full()
-        .gap(px(4.0))
-        .child(
-            div()
-                .px(px(4.0))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_tertiary))
-                .child(SharedString::from(
-                    i18n.t("sidebar.section.workspaces").to_string(),
-                )),
-        )
-        .child(
-            h_flex()
-                .w_full()
-                .gap(px(6.0))
-                .child(history_btn)
-                .child(changes_btn),
-        );
-
     let Some(session_ent) = session_ent else {
-        return v_flex()
-            .size_full()
-            .p(px(10.0))
-            .gap(px(12.0))
-            .child(workspace_switcher)
-            .child(
-                div()
-                    .px(px(4.0))
-                    .text_size(px(theme.typography.secondary_size))
-                    .text_color(to_hsla(theme.colors.fg_tertiary))
-                    .child(SharedString::from(i18n.t("statusbar.no_repo").to_string())),
-            );
+        return render_no_repo_state(i18n, theme);
     };
-
     let session = session_ent.read(cx);
     let filter_input = Input::new(&session.ref_filter_input)
-        .xsmall()
+        .h(px(28.))
+        .prefix(glyph(IconName::Search))
         .cleanable(true);
-
-    let fp_active = session.filter.first_parent;
-    let fp_btn = {
-        let btn = Button::new("sidebar-toggle-fp")
-            .xsmall()
-            .label(SharedString::from(
-                i18n.t("sidebar.first_parent").to_string(),
-            ));
-        let btn = if fp_active { btn.primary() } else { btn };
-        btn.on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(ToggleFirstParent), cx);
-        })
-    };
-
-    let hide_remotes = session.filter.hide_remotes;
-    let remotes_label = if hide_remotes {
-        i18n.t("sidebar.show_remotes")
-    } else {
-        i18n.t("sidebar.hide_remotes")
-    };
-    let rem_btn = {
-        let btn = Button::new("sidebar-toggle-remotes")
-            .xsmall()
-            .label(SharedString::from(remotes_label.to_string()));
-        let btn = if hide_remotes { btn.primary() } else { btn };
-        btn.on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(ToggleRemoteRefs), cx);
-        })
-    };
-
     let nav_items = session.sidebar_nav_items();
-    let cursor_target = nav_items.get(session.sidebar_cursor_ix).cloned();
+    let cursor_target = nav_items
+        .get(session.sidebar_cursor_ix)
+        .filter(|_| focused)
+        .cloned();
     let active_mode = session.filter.mode.clone();
     let current_branch_text = session.current_branch_label();
     let (locals, remotes, tags) = session.filtered_refs_by_section();
@@ -461,7 +356,8 @@ fn render_sidebar_panel(
         .flex_1()
         .min_h_0()
         .overflow_y_scroll()
-        .gap(px(8.0))
+        .gap(px(14.))
+        .pb(px(12.))
         .child(v_flex().w_full().gap(px(2.0)).child(all_row).child(cur_row));
 
     scroll = scroll.child(render_ref_group(
@@ -513,9 +409,7 @@ fn render_sidebar_panel(
         .size_full()
         .p(px(10.0))
         .gap(px(8.0))
-        .child(workspace_switcher)
-        .child(filter_input)
-        .child(h_flex().w_full().gap(px(4.0)).child(fp_btn).child(rem_btn))
+        .child(div().flex_shrink_0().w_full().child(filter_input))
         .child(scroll)
 }
 
@@ -545,6 +439,9 @@ fn render_scope_row(
 
     let mut row = h_flex()
         .id(id)
+        .role(gpui_kit::Role::Button)
+        .aria_label(label.to_owned())
+        .aria_selected(is_selected)
         .w_full()
         .h(px(row_height))
         .px(px(8.0))
@@ -554,6 +451,15 @@ fn render_scope_row(
         .cursor_pointer()
         .bg(bg)
         .hover(|s| s.bg(to_hsla(theme.colors.bg_hover)))
+        .gap(px(8.))
+        .child(
+            glyph(if badge.is_some() {
+                IconName::GitBranch
+            } else {
+                IconName::GitCommitHorizontal
+            })
+            .text_color(fg),
+        )
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(
             div()
@@ -596,10 +502,17 @@ fn render_ref_group(
     theme: &Theme,
     shell_weak: Option<WeakEntity<GroveShell>>,
 ) -> Div {
-    let arrow = if collapsed { "▸" } else { "▾" };
+    let arrow = glyph(if collapsed {
+        IconName::ChevronRight
+    } else {
+        IconName::ChevronDown
+    });
     let shell_toggle = shell_weak.clone();
     let header = h_flex()
         .id(SharedString::from(format!("ref-sec-{id_prefix}")))
+        .role(gpui_kit::Role::Button)
+        .aria_label(title.to_owned())
+        .aria_expanded(!collapsed)
         .w_full()
         .px(px(4.0))
         .py(px(2.0))
@@ -621,6 +534,7 @@ fn render_ref_group(
                 .gap(px(4.0))
                 .text_size(px(theme.typography.caption_size))
                 .text_color(to_hsla(theme.colors.fg_tertiary))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(arrow)
                 .child(SharedString::from(title.to_string())),
         )
@@ -631,7 +545,7 @@ fn render_ref_group(
                 .child(SharedString::from(refs.len().to_string())),
         );
 
-    let mut group = v_flex().w_full().gap(px(2.0)).child(header);
+    let mut group = v_flex().flex_shrink_0().w_full().gap(px(2.0)).child(header);
     if collapsed {
         return group;
     }
@@ -665,14 +579,13 @@ fn render_ref_group(
             to_hsla(theme.colors.fg_primary)
         };
 
-        let prefix = if r.is_head {
-            "● "
-        } else if r.kind == RefKind::Tag {
-            "🏷 "
-        } else {
-            ""
+        let symbol = match r.kind {
+            RefKind::Tag => IconName::Tag,
+            RefKind::RemoteBranch => IconName::Cloud,
+            _ if r.is_head => IconName::Check,
+            _ => IconName::GitBranch,
         };
-        let display_name = format!("{prefix}{}", r.short_name);
+        let display_name = r.short_name.clone();
         let mut tracking = String::new();
         if let Some(a) = r.ahead
             && a > 0
@@ -692,6 +605,9 @@ fn render_ref_group(
         let shell_ref = shell_weak.clone();
         let mut item = h_flex()
             .id(SharedString::from(format!("ref-{id_prefix}-{ix}")))
+            .role(gpui_kit::Role::Button)
+            .aria_label(display_name.clone())
+            .aria_selected(is_selected)
             .w_full()
             .h(px(row_height))
             .px(px(8.0))
@@ -710,6 +626,11 @@ fn render_ref_group(
                     });
                 }
             })
+            .child(glyph(symbol).text_color(if r.is_head {
+                fg
+            } else {
+                to_hsla(theme.colors.fg_secondary)
+            }))
             .child(
                 div()
                     .flex_1()
@@ -779,53 +700,21 @@ fn render_main_list_panel(
     let err_banner = session.history_error.clone();
     let first_parent = session.filter.first_parent;
 
-    let refresh_btn = Button::new("graph-refresh-btn")
-        .xsmall()
-        .label("↻")
-        .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(RefreshRepository), cx);
-        });
-
     let mut header_left = h_flex()
-        .items_center()
-        .gap(px(8.0))
-        .child(
-            div()
-                .text_size(px(theme.typography.secondary_size))
-                .text_color(to_hsla(theme.colors.fg_primary))
-                .child(SharedString::from(scope_text)),
-        )
-        .child(
-            div()
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_tertiary))
-                .child(SharedString::from(format!(
-                    "{count} {}",
-                    i18n.t("graph.commits_loaded")
-                ))),
-        );
-
-    if first_parent {
-        header_left = header_left.child(
-            div()
-                .px(px(5.0))
-                .py(px(1.0))
-                .rounded(px(4.0))
-                .bg(to_hsla(theme.colors.accent_subtle))
-                .text_size(px(theme.typography.caption_size - 1.0))
-                .text_color(to_hsla(theme.colors.accent_default))
-                .child(SharedString::from(
-                    i18n.t("graph.scope.first_parent").to_string(),
-                )),
-        );
-    }
-
-    if is_loading || is_updating {
-        let status_lbl = if count == 0 {
-            i18n.t("graph.loading")
-        } else {
-            i18n.t("graph.updating")
-        };
+        .flex_1()
+        .min_w_0()
+        .gap(px(8.))
+        .child(heading(theme).child(scope_text))
+        .child(metadata(theme).flex_shrink_0().child(format!(
+            "{count} {}",
+            i18n.t(if count == 1 {
+                "graph.commit"
+            } else {
+                "graph.commits_loaded"
+            })
+        )));
+    if count > 0 && (is_loading || is_updating) {
+        let status_lbl = i18n.t("graph.updating");
         header_left = header_left.child(
             div()
                 .text_size(px(theme.typography.caption_size))
@@ -834,18 +723,40 @@ fn render_main_list_panel(
         );
     }
 
-    let toolbar = h_flex()
-        .w_full()
-        .h(px(theme.metrics.toolbar_height))
-        .px(px(10.0))
-        .items_center()
-        .justify_between()
-        .border_b_1()
-        .border_color(to_hsla(theme.colors.border_default))
-        .bg(to_hsla(theme.colors.bg_muted))
+    let hide = session.filter.hide_remotes;
+    let toolbar = toolbar(theme)
         .child(header_left)
-        .child(refresh_btn);
-
+        .child(
+            button("sidebar-toggle-fp")
+                .ghost()
+                .toggled(first_parent)
+                .label(i18n.t("sidebar.first_parent").to_owned())
+                .text_color(to_hsla(if first_parent {
+                    theme.colors.accent_default
+                } else {
+                    theme.colors.fg_secondary
+                }))
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleFirstParent), cx)),
+        )
+        .child(
+            button("sidebar-toggle-remotes")
+                .ghost()
+                .toggled(hide)
+                .label(
+                    i18n.t(if hide {
+                        "sidebar.show_remotes"
+                    } else {
+                        "sidebar.hide_remotes"
+                    })
+                    .to_owned(),
+                )
+                .text_color(to_hsla(if hide {
+                    theme.colors.accent_default
+                } else {
+                    theme.colors.fg_secondary
+                }))
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleRemoteRefs), cx)),
+        );
     if let Some(err) = err_banner {
         return v_flex()
             .size_full()
@@ -873,11 +784,13 @@ fn render_main_list_panel(
             .child(render_empty_state(
                 title.to_string(),
                 sub.to_string(),
-                Some(("2", "2")),
+                None,
                 theme,
             ));
     }
 
+    // Keep graph geometry and virtual row estimates in lockstep.
+    let row_height = row_height + 18.;
     let item_sizes = session.item_sizes(row_height);
     let scroll_handle = session.graph_scroll.clone();
     let session_for_list = session_ent.clone();
@@ -941,30 +854,61 @@ fn render_commit_graph_row(
     } else {
         gpui_kit::Hsla::transparent_black()
     };
-    let summary_fg = if is_selected {
-        to_hsla(theme.colors.accent_default)
-    } else {
-        to_hsla(theme.colors.fg_primary)
-    };
     let rel_time = format_relative_seconds(entry.commit.author_time, now_secs);
     let short_sha = entry.commit.id.short_hex();
-
-    let mut center_line = h_flex().flex_1().min_w_0().items_center().gap(px(6.0));
+    let mut byline = h_flex()
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            metadata(theme)
+                .truncate()
+                .max_w(px(140.))
+                .child(entry.commit.author_name.clone()),
+        )
+        .child(
+            metadata(theme)
+                .font_family(theme.typography.mono_font_family.clone())
+                .child(short_sha),
+        );
     if !refs.is_empty() {
-        center_line = center_line.child(render_ref_badges(refs, theme));
+        byline = byline.child(render_ref_badges(refs, theme));
     }
-    center_line = center_line.child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .text_size(px(theme.typography.body_size))
-            .text_color(summary_fg)
-            .child(SharedString::from(entry.commit.summary.clone())),
-    );
-
+    let center_line = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap(px(2.))
+        .child(
+            h_flex()
+                .w_full()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(if is_selected {
+                            gpui_kit::FontWeight::SEMIBOLD
+                        } else {
+                            gpui_kit::FontWeight::MEDIUM
+                        })
+                        .child(entry.commit.summary.clone()),
+                )
+                .child(metadata(theme).flex_shrink_0().child(rel_time)),
+        )
+        .child(byline);
     h_flex()
         .id(("commit-row", ix))
+        .role(gpui_kit::Role::Button)
+        .aria_label(format!(
+            "{} · {} · {}",
+            entry.commit.summary,
+            entry.commit.author_name,
+            entry.commit.id.short_hex()
+        ))
+        .aria_selected(is_selected)
         .w_full()
         .h(px(row_height))
         .pr(px(10.0))
@@ -988,35 +932,6 @@ fn render_commit_graph_row(
         })
         .child(render_graph_cell(&entry.graph, row_height, theme))
         .child(center_line)
-        .child(
-            div()
-                .w(px(110.0))
-                .flex_shrink_0()
-                .truncate()
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_secondary))
-                .child(SharedString::from(entry.commit.author_name.clone())),
-        )
-        .child(
-            div()
-                .w(px(64.0))
-                .flex_shrink_0()
-                .font_family(SharedString::from(
-                    theme.typography.mono_font_family.clone(),
-                ))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_tertiary))
-                .child(SharedString::from(short_sha)),
-        )
-        .child(
-            div()
-                .w(px(66.0))
-                .flex_shrink_0()
-                .text_right()
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_tertiary))
-                .child(SharedString::from(rel_time)),
-        )
 }
 
 fn render_no_repo_state(i18n: &I18n, theme: &Theme) -> Div {
@@ -1090,11 +1005,11 @@ fn area_title_key(area: FocusArea, mode: WorkspaceMode) -> &'static str {
     }
 }
 
-/// Top-level window shell hosting the TitleBar, Welcome view, five-area DockArea, and StatusBar.
+/// Focus and data live independently of the currently visible splits.
 pub struct GroveShell {
     focus_handle: FocusHandle,
-    dock_area: Entity<DockArea>,
-    _dock_skin: Rc<DockSkin>,
+    layout: Layout,
+    tab_scroll: gpui_kit::ScrollHandle,
     panels: [Entity<AreaPanel>; 5],
     shared: ShellShared,
     tabs: Vec<Entity<RepoTabSession>>,
@@ -1133,41 +1048,6 @@ impl GroveShell {
         let git_output = cx
             .new(|cx| AreaPanel::new(FocusArea::GitOutput, "grove.git_output", shared.clone(), cx));
 
-        let (dock_area, dock_skin) = DockSkin::dock_area("grove-main-dock", Some(1), window, cx);
-        dock_area.update(cx, |area, cx| {
-            area.set_dock(
-                DockPlacement::Left,
-                DockLayout::tabs().panel_view(panel_handle(sidebar.clone()), cx),
-                window,
-                cx,
-            );
-            area.set_dock_size(DockPlacement::Left, px(245.0), window, cx);
-
-            area.set_center(
-                DockLayout::tabs().panel_view(panel_handle(main_list.clone()), cx),
-                window,
-                cx,
-            );
-
-            area.set_dock(
-                DockPlacement::Right,
-                DockLayout::tabs().panel_view(panel_handle(right_pane.clone()), cx),
-                window,
-                cx,
-            );
-            area.set_dock_size(DockPlacement::Right, px(340.0), window, cx);
-
-            area.set_dock(
-                DockPlacement::Bottom,
-                DockLayout::tabs()
-                    .panel_view(panel_handle(bottom_diff.clone()), cx)
-                    .panel_view(panel_handle(git_output.clone()), cx),
-                window,
-                cx,
-            );
-            area.set_dock_size(DockPlacement::Bottom, px(280.0), window, cx);
-        });
-
         let appearance_sub = window.observe_window_appearance(|window, cx| {
             AppState::sync_theme(Some(window), cx);
         });
@@ -1175,8 +1055,8 @@ impl GroveShell {
         let focus_handle = cx.focus_handle();
         let mut shell = Self {
             focus_handle,
-            dock_area,
-            _dock_skin: dock_skin,
+            layout: Layout::default(),
+            tab_scroll: gpui_kit::ScrollHandle::new(),
             panels: [sidebar, main_list, right_pane, bottom_diff, git_output],
             shared,
             tabs: Vec::new(),
@@ -1187,6 +1067,42 @@ impl GroveShell {
             _subscriptions: vec![appearance_sub],
         };
 
+        // A refresh may remove the focused diff, file row or editor. Restore the
+        // nearest surviving workspace ancestor, leaving modal focus to GPUI Root.
+        shell
+            ._subscriptions
+            .push(cx.on_focus_lost(window, |shell, w, cx| {
+                if let Some(target) = w.focus_lost_restore_target(cx)
+                    && shell.focus_handle.contains(&target, w)
+                {
+                    if target == shell.focus_handle && shell.active_session().is_some() {
+                        shell.focus_area(FocusArea::MainList, w, cx);
+                    } else {
+                        target.focus(w, cx);
+                    }
+                    w.defer(cx, |w, _| w.refresh());
+                }
+            }));
+        shell
+            ._subscriptions
+            .push(cx.observe_window_bounds(window, |shell, _, _| {
+                if let Some(ix) = shell.active_tab_ix {
+                    shell.tab_scroll.scroll_to_item(ix);
+                }
+            }));
+        for panel in &shell.panels {
+            let panel = panel.read(cx);
+            let area = panel.area;
+            let handle = panel.focus_handle.clone();
+            shell
+                ._subscriptions
+                .push(cx.on_focus_in(&handle, window, move |shell, _, cx| {
+                    if shell.shared.active_focus.replace(area) != area {
+                        shell.notify_panels(cx);
+                        cx.notify();
+                    }
+                }));
+        }
         shell.restore_startup_repositories(window, cx);
 
         if shell.showing_welcome {
@@ -1254,6 +1170,9 @@ impl GroveShell {
     }
 
     fn sync_shared_session(&self, cx: &mut Context<Self>) {
+        if let Some(ix) = self.active_tab_ix {
+            self.tab_scroll.scroll_to_item(ix);
+        }
         *self.shared.active_session.borrow_mut() = self.active_session();
         self.notify_panels(cx);
     }
@@ -1398,6 +1317,16 @@ impl GroveShell {
             )
         });
 
+        // The filter is observed by the session, but the sidebar is a separate view.
+        cx.subscribe(
+            &session_ent.read(cx).ref_filter_input.clone(),
+            |shell, _, event: &gpui_kit::component::input::InputEvent, cx| {
+                if matches!(event, gpui_kit::component::input::InputEvent::Change) {
+                    shell.panels[0].update(cx, |_, cx| cx.notify());
+                }
+            },
+        )
+        .detach();
         for summary in session_ent.read(cx).changes.composer.summaries() {
             cx.subscribe(
                 &summary,
@@ -1584,6 +1513,9 @@ impl GroveShell {
         let Some(sess) = self.active_session() else {
             return;
         };
+        if self.shared.workspace_mode.get() == WorkspaceMode::Changes {
+            self.set_workspace_mode(WorkspaceMode::History, window, cx);
+        }
         let changed = sess.update(cx, |s, _| {
             if s.filter.mode != mode {
                 s.filter.mode = mode;
@@ -1966,7 +1898,7 @@ impl GroveShell {
             s.sync_diff_files(cx);
             cx.notify();
         });
-        self.ensure_dock_open(DockPlacement::Bottom, window, cx);
+        self.show_diff(window, cx);
         self.notify_panels(cx);
     }
 
@@ -2048,7 +1980,9 @@ impl GroveShell {
             return;
         };
 
-        if self.shared.workspace_mode.get() == WorkspaceMode::Changes {
+        if self.shared.workspace_mode.get() == WorkspaceMode::Changes
+            && self.shared.active_focus.get() != FocusArea::Sidebar
+        {
             let state = &sess.read(cx).changes;
             if self.shared.active_focus.get() == FocusArea::MainList {
                 let visible = state.visible_indices().collect::<Vec<_>>();
@@ -2142,7 +2076,9 @@ impl GroveShell {
             return;
         };
 
-        if self.shared.workspace_mode.get() == WorkspaceMode::Changes {
+        if self.shared.workspace_mode.get() == WorkspaceMode::Changes
+            && self.shared.active_focus.get() != FocusArea::Sidebar
+        {
             if self.shared.active_focus.get() == FocusArea::MainList {
                 self.focus_area(FocusArea::BottomDiff, window, cx);
             }
@@ -2174,33 +2110,12 @@ impl GroveShell {
         }
     }
 
-    fn ensure_dock_open(
-        &mut self,
-        placement: DockPlacement,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.dock_area.update(cx, |dock, cx| {
-            if !dock.is_dock_open(placement) {
-                dock.toggle_dock(placement, window, cx);
-            }
-        });
-    }
-
     fn focus_area(&mut self, area: FocusArea, window: &mut Window, cx: &mut Context<Self>) {
-        self.shared.active_focus.set(area);
-
-        let placement = match area {
-            FocusArea::Sidebar => Some(DockPlacement::Left),
-            FocusArea::MainList => None,
-            FocusArea::RightPane => Some(DockPlacement::Right),
-            FocusArea::BottomDiff | FocusArea::GitOutput => Some(DockPlacement::Bottom),
-        };
-
-        if let Some(p) = placement {
-            self.ensure_dock_open(p, window, cx);
+        if self.active_session().is_none() {
+            return;
         }
-
+        self.shared.active_focus.set(area);
+        self.layout.reveal(area, self.shared.workspace_mode.get());
         let idx = usize::from(area.number() - 1);
         let handle = self.panels[idx].read(cx).focus_handle(cx);
         handle.focus(window, cx);
@@ -2220,6 +2135,7 @@ impl GroveShell {
         }
         if self.shared.workspace_mode.get() != mode {
             self.shared.workspace_mode.set(mode);
+            self.layout.output = false;
             self.notify_panels(cx);
         }
         match mode {
@@ -2227,7 +2143,7 @@ impl GroveShell {
             WorkspaceMode::Changes => {
                 if let Some(session) = self.active_session() {
                     self.refresh_changes(session, window, cx);
-                    self.ensure_dock_open(DockPlacement::Bottom, window, cx);
+                    self.show_diff(window, cx);
                 }
                 self.focus_area(FocusArea::MainList, window, cx);
             }
@@ -2285,244 +2201,14 @@ impl Focusable for GroveShell {
 }
 
 impl Render for GroveShell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = AppState::global(cx);
         let theme = state.active_theme.clone();
         let i18n = state.i18n.clone();
-        let prefs_mode = state.prefs.appearance.mode;
-        let git_version = state.git_version;
-        let zoom_percent = state.zoom_percent;
         let recent_repos = state.recent_repos.clone();
-        let ws_mode = self.shared.workspace_mode.get();
-        let active_focus = self.shared.active_focus.get();
         let is_welcome = self.showing_welcome || self.tabs.is_empty();
-
-        // Build multi-repository tab strip inside the macOS TitleBar
-        let mut tab_strip = h_flex().items_center().gap(px(4.0));
-        let welcome_tab_btn = {
-            let btn = Button::new("titlebar-welcome-tab")
-                .xsmall()
-                .label(SharedString::from(format!("⌂ {}", i18n.t("tabs.welcome"))));
-            let btn = if is_welcome { btn.primary() } else { btn };
-            btn.on_click(cx.listener(|this, _, window, cx| {
-                this.showing_welcome = true;
-                this.sync_shared_session(cx);
-                this.focus_handle.focus(window, cx);
-                cx.notify();
-            }))
-        };
-        tab_strip = tab_strip.child(welcome_tab_btn);
-
-        for (ix, tab_ent) in self.tabs.iter().enumerate() {
-            let repo_name = tab_ent.read(cx).record.name.clone();
-            let is_active = !is_welcome && self.active_tab_ix == Some(ix);
-            let pill_bg = if is_active {
-                to_hsla(theme.colors.accent_subtle)
-            } else {
-                to_hsla(theme.colors.bg_muted)
-            };
-            let pill_border = if is_active {
-                to_hsla(theme.colors.accent_default)
-            } else {
-                to_hsla(theme.colors.border_default)
-            };
-            let pill_fg = if is_active {
-                to_hsla(theme.colors.accent_default)
-            } else {
-                to_hsla(theme.colors.fg_secondary)
-            };
-
-            let tab_pill = h_flex()
-                .id(("repo-tab", ix))
-                .h(px(22.0))
-                .pl(px(8.0))
-                .pr(px(4.0))
-                .rounded(px(5.0))
-                .border_1()
-                .border_color(pill_border)
-                .bg(pill_bg)
-                .items_center()
-                .gap(px(4.0))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.activate_tab(ix, window, cx);
-                }))
-                .child(
-                    div()
-                        .max_w(px(140.0))
-                        .truncate()
-                        .text_size(px(theme.typography.caption_size))
-                        .text_color(pill_fg)
-                        .child(SharedString::from(repo_name)),
-                )
-                .child(
-                    div()
-                        .id(("repo-tab-close", ix))
-                        .px(px(4.0))
-                        .rounded(px(3.0))
-                        .text_size(px(theme.typography.caption_size))
-                        .text_color(to_hsla(theme.colors.fg_tertiary))
-                        .hover(|s| {
-                            s.bg(to_hsla(theme.colors.bg_hover))
-                                .text_color(to_hsla(theme.colors.fg_primary))
-                        })
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.close_tab(ix, window, cx);
-                        }))
-                        .child("×"),
-                );
-            tab_strip = tab_strip.child(tab_pill);
-        }
-
-        tab_strip = tab_strip.child(
-            Button::new("titlebar-open-repo")
-                .xsmall()
-                .label(SharedString::from(format!("+ {}", i18n.t("tabs.new_repo"))))
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(OpenRepository), cx);
-                }),
-        );
-
-        let title_bar = TitleBar::new().child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .pr(px(10.0))
-                .gap(px(8.0))
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .min_w_0()
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .text_size(px(theme.typography.body_size))
-                                .text_color(to_hsla(theme.colors.fg_primary))
-                                .child(SharedString::from(i18n.t("app.name").to_string())),
-                        )
-                        .child(tab_strip),
-                )
-                .child(
-                    Button::new("titlebar-quick-open")
-                        .xsmall()
-                        .label(SharedString::from(format!(
-                            "{}  ⌘⇧P",
-                            i18n.t("titlebar.quick_open")
-                        )))
-                        .on_click(|_, window, cx| {
-                            open_command_palette(window, cx);
-                        }),
-                )
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            Button::new("titlebar-settings")
-                                .xsmall()
-                                .label(SharedString::from(i18n.t("settings.title").to_string()))
-                                .on_click(|_, window, cx| {
-                                    open_settings_dialog(window, cx);
-                                }),
-                        )
-                        .child(
-                            div()
-                                .id("titlebar-shortcuts-pill")
-                                .cursor_pointer()
-                                .on_click(|_, window, cx| {
-                                    open_shortcuts_dialog(window, cx);
-                                })
-                                .child(render_shortcut_pill("?", "?", &theme)),
-                        ),
-                ),
-        );
-
-        // Status bar metadata
-        let active_sess = self.active_session();
-        let repo_status_label = if let Some(sess_ent) = &active_sess {
-            let s = sess_ent.read(cx);
-            let mut label = format!("{} · {}", s.record.name, s.current_branch_label());
-            if s.watch.failed {
-                label.push_str(" · ");
-                label.push_str(i18n.t("statusbar.watch_failed"));
-            }
-            label
-        } else {
-            i18n.t("statusbar.no_repo").to_string()
-        };
-
-        let repo_status_label = if AppState::global(cx).keymap_error.is_some() {
-            format!("{repo_status_label} · Invalid keymap.json — see Settings")
-        } else {
-            repo_status_label
-        };
-        let focus_title = i18n.t(area_title_key(active_focus, ws_mode)).to_string();
-        let theme_label_key = match prefs_mode {
-            AppearanceMode::System => "statusbar.mode.system",
-            AppearanceMode::Light => "statusbar.mode.light",
-            AppearanceMode::Dark => "statusbar.mode.dark",
-        };
-        let theme_label = format!("{} ({})", i18n.t(theme_label_key), theme.name);
-        let git_label = match git_version {
-            Some(v) => format!("git {v}"),
-            None => "git not found".to_string(),
-        };
-
-        let mut status_bar = StatusBar::new()
-            .left(
-                div()
-                    .text_size(px(theme.typography.caption_size))
-                    .text_color(to_hsla(theme.colors.fg_secondary))
-                    .child(SharedString::from(repo_status_label)),
-            )
-            .left(
-                div()
-                    .text_size(px(theme.typography.caption_size))
-                    .text_color(to_hsla(theme.colors.fg_tertiary))
-                    .child(SharedString::from(git_label)),
-            )
-            .left(
-                div()
-                    .text_size(px(theme.typography.caption_size))
-                    .text_color(to_hsla(theme.colors.fg_secondary))
-                    .child(SharedString::from(format!(
-                        "{} {focus_title}",
-                        i18n.t("statusbar.focus_prefix")
-                    ))),
-            )
-            .right(
-                div()
-                    .text_size(px(theme.typography.caption_size))
-                    .text_color(to_hsla(theme.colors.fg_secondary))
-                    .child(SharedString::from(theme_label)),
-            );
-
-        if zoom_percent != 100 {
-            status_bar = status_bar.right(
-                div()
-                    .text_size(px(theme.typography.caption_size))
-                    .text_color(to_hsla(theme.colors.accent_default))
-                    .child(SharedString::from(format!("{zoom_percent}%"))),
-            );
-        }
-
-        status_bar = status_bar.right(
-            div()
-                .id("statusbar-toggle-output")
-                .cursor_pointer()
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_secondary))
-                .on_click(|_, window, cx| {
-                    window.dispatch_action(Box::new(FocusArea5), cx);
-                })
-                .child(SharedString::from(
-                    i18n.t("statusbar.git_output").to_string(),
-                )),
-        );
-
+        let title_bar = self.window_toolbar(window, cx);
+        let status_bar = self.footer(cx);
         let body = if is_welcome {
             let weak_open = cx.weak_entity();
             let weak_pin = cx.weak_entity();
@@ -2561,16 +2247,19 @@ impl Render for GroveShell {
                 .flex_1()
                 .w_full()
                 .overflow_hidden()
-                .p(px(theme.metrics.card_gap))
-                .child(self.dock_area.clone())
+                .min_h_0()
+                .child(self.workspace(window))
         };
 
         v_flex()
             .id("grove-window-shell")
+            .role(gpui_kit::Role::Group)
+            .aria_label("Grove")
             .key_context("GroveShell")
             .track_focus(&self.focus_handle)
             .size_full()
             .bg(to_hsla(theme.colors.bg_app))
+            .text_size(px(theme.typography.body_size))
             .text_color(to_hsla(theme.colors.fg_primary))
             .font_family(SharedString::from(theme.typography.ui_font_family.clone()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
@@ -2807,7 +2496,7 @@ impl Render for GroveShell {
             }))
             .on_action(cx.listener(|this, _: &NextHunk, window, cx| {
                 AppState::record_command_execution("diff.next_hunk", cx);
-                this.ensure_dock_open(DockPlacement::Bottom, window, cx);
+                this.show_diff(window, cx);
                 if this.shared.workspace_mode.get() == WorkspaceMode::Changes {
                     this.step_hunk(true, cx);
                     return;
@@ -2819,7 +2508,7 @@ impl Render for GroveShell {
             }))
             .on_action(cx.listener(|this, _: &PreviousHunk, window, cx| {
                 AppState::record_command_execution("diff.prev_hunk", cx);
-                this.ensure_dock_open(DockPlacement::Bottom, window, cx);
+                this.show_diff(window, cx);
                 if this.shared.workspace_mode.get() == WorkspaceMode::Changes {
                     this.step_hunk(false, cx);
                     return;
@@ -2872,20 +2561,19 @@ impl Render for GroveShell {
                 let prev = this.shared.active_focus.get().previous();
                 this.focus_area(prev, window, cx);
             }))
-            .on_action(cx.listener(|this, _: &ToggleLeftDock, window, cx| {
-                this.dock_area.update(cx, |dock, cx| {
-                    dock.toggle_dock(DockPlacement::Left, window, cx);
-                });
+            .on_action(cx.listener(|this, _: &ToggleLeftDock, w, cx| {
+                this.toggle_panel(FocusArea::Sidebar, w, cx)
             }))
-            .on_action(cx.listener(|this, _: &ToggleRightDock, window, cx| {
-                this.dock_area.update(cx, |dock, cx| {
-                    dock.toggle_dock(DockPlacement::Right, window, cx);
-                });
+            .on_action(cx.listener(|this, _: &ToggleRightDock, w, cx| {
+                this.toggle_panel(FocusArea::RightPane, w, cx)
             }))
-            .on_action(cx.listener(|this, _: &ToggleBottomDock, window, cx| {
-                this.dock_area.update(cx, |dock, cx| {
-                    dock.toggle_dock(DockPlacement::Bottom, window, cx);
-                });
+            .on_action(cx.listener(|this, _: &ToggleBottomDock, w, cx| {
+                let area = if this.layout.output {
+                    FocusArea::GitOutput
+                } else {
+                    FocusArea::BottomDiff
+                };
+                this.toggle_panel(area, w, cx);
             }))
             .on_action(cx.listener(|_, _: &SetThemeSystem, window, cx| {
                 AppState::set_appearance_mode(AppearanceMode::System, Some(window), cx);
@@ -2930,6 +2618,10 @@ pub fn main_window_options(cx: &App) -> WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(960.0), px(600.0))),
         window_background: select_window_background(translucency),
+        titlebar: Some(gpui_kit::TitlebarOptions {
+            traffic_light_position: Some(gpui_kit::point(px(14.), px(17.))),
+            ..TitleBar::title_bar_options()
+        }),
         ..TitleBar::window_options()
     }
 }

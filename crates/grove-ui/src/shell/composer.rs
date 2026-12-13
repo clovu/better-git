@@ -1,10 +1,12 @@
 //! Tab-local commit drafts and the Changes workspace write lifecycle.
 use std::sync::mpsc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use crate::widgets::{button, icon_button, segment, segments};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, InteractiveElement as _, ParentElement as _,
     PromptButton, PromptLevel, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
@@ -188,20 +190,20 @@ pub(super) fn render(
         .is_some_and(|s| s.base.head.is_some() && s.previous_message.is_some())
         && state.status_task.is_none()
         && state.status_error.is_none();
-    let mut choices = h_flex().gap(px(5.));
+    let mut choices = segments(theme);
     for (mode, id) in [
         (CommitMode::New, "commit-new"),
         (CommitMode::Amend, "commit-amend"),
         (CommitMode::Reword, "commit-reword"),
     ] {
         let weak = shell.clone();
-        let mut button = Button::new(id)
-            .xsmall()
-            .label(i18n.t(action_key(mode)).to_owned())
-            .disabled(state.writing || (mode != CommitMode::New && !can_rewrite));
-        if composer.mode == mode {
-            button = button.primary();
-        }
+        let button = segment(
+            id,
+            i18n.t(action_key(mode)).to_owned(),
+            composer.mode == mode,
+            theme,
+        )
+        .disabled(state.writing || (mode != CommitMode::New && !can_rewrite));
         choices = choices.child(button.on_click(move |_, window, cx| {
             if let Some(weak) = &weak {
                 let _ = weak.update(cx, |shell, cx| shell.set_commit_mode(mode, window, cx));
@@ -213,13 +215,18 @@ pub(super) fn render(
         .size_full()
         .overflow_y_scroll()
         .p(px(12.))
-        .gap(px(10.))
-        .child(choices);
+        .gap(px(8.));
     let caption = || {
         div()
             .text_size(px(theme.typography.caption_size))
             .text_color(to_hsla(theme.colors.fg_secondary))
     };
+    let mut tools = h_flex()
+        .w_full()
+        .gap(px(4.))
+        .child(choices)
+        .child(div().flex_1());
+    let mut rewrite_hint = None;
     if let Some((id, _)) = &composer.target
         && composer.mode != CommitMode::New
     {
@@ -228,43 +235,44 @@ pub(super) fn render(
         } else {
             "composer.include_staged"
         };
-        pane = pane.child(caption().child(format!("{} · {}", id.short_hex(), i18n.t(key))));
+        rewrite_hint = Some(caption().child(format!("{} · {}", id.short_hex(), i18n.t(key))));
     }
     let mode = composer.mode;
     if mode == CommitMode::New {
         let busy = state.writing
             || !draft.summary.read(cx).value().is_empty()
             || !draft.body.read(cx).value().is_empty();
-        pane = pane.child(
-            h_flex()
-                .gap(px(5.))
-                .child(
-                    Button::new("template")
-                        .xsmall()
-                        .disabled(busy)
-                        .label(i18n.t("composer.template").to_owned())
-                        .on_click(|_, w, cx| {
-                            w.dispatch_action(Box::new(crate::keymap::LoadTemplate), cx)
-                        }),
+        tools = tools
+            .child(
+                icon_button(
+                    "template",
+                    IconName::FileText,
+                    i18n.t("composer.template").to_owned(),
                 )
-                .child(
-                    Button::new("recent")
-                        .xsmall()
-                        .disabled(busy)
-                        .label(i18n.t("composer.recent").to_owned())
-                        .on_click(|_, w, cx| {
-                            w.dispatch_action(Box::new(crate::keymap::RecentMessages), cx)
-                        }),
-                ),
-        );
+                .disabled(busy)
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::keymap::LoadTemplate), cx)),
+            )
+            .child(
+                icon_button(
+                    "recent",
+                    IconName::Clock,
+                    i18n.t("composer.recent").to_owned(),
+                )
+                .disabled(busy)
+                .on_click(|_, w, cx| {
+                    w.dispatch_action(Box::new(crate::keymap::RecentMessages), cx)
+                }),
+            );
     }
+    pane = pane.child(tools).children(rewrite_hint);
     let label = i18n.t(action_key(mode));
     let reason = blocked(state, cx);
     pane = pane
         .child(Input::new(&draft.summary).disabled(state.writing))
         .child(
             Textarea::new(&draft.body)
-                .h(px(128.))
+                .h(px(76.))
+                .flex_shrink_0()
                 .disabled(state.writing),
         )
         .child(
@@ -288,7 +296,10 @@ pub(super) fn render(
                 }),
         )
         .child(
-            Button::new("submit-commit")
+            button("submit-commit")
+                .h(px(30.))
+                .w_full()
+                .tooltip("Submit  ⌘Enter")
                 .primary()
                 .label(if mode == CommitMode::Reword {
                     label.to_owned()
@@ -298,6 +309,16 @@ pub(super) fn render(
                 .disabled(reason.is_some())
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(SubmitCommit), cx)),
         );
+    if let Some(error) = &composer.error {
+        pane = pane.child(
+            caption()
+                .id("commit-error")
+                .role(gpui_kit::Role::Alert)
+                .aria_label(error.clone())
+                .text_color(to_hsla(theme.colors.status_danger))
+                .child(error.clone()),
+        );
+    }
     if let Some(key) = reason {
         pane = pane.child(caption().child(i18n.t(key).to_owned()));
     }
@@ -307,8 +328,9 @@ pub(super) fn render(
             .and_then(|s| s.undo.as_ref());
         let label = i18n.t("undo.action");
         pane = pane.child(
-            Button::new("undo-last-commit")
-                .small()
+            button("undo-last-commit")
+                .ghost()
+                .text_color(to_hsla(theme.colors.fg_secondary))
                 .label(undo.map_or_else(
                     || label.to_owned(),
                     |t| format!("{label} · {}", t.head.short_hex()),
@@ -329,13 +351,6 @@ pub(super) fn render(
                     .to_owned(),
                 )
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(UndoLastCommit), cx)),
-        );
-    }
-    if let Some(error) = &composer.error {
-        pane = pane.child(
-            caption()
-                .text_color(to_hsla(theme.colors.status_danger))
-                .child(error.clone()),
         );
     }
     div().size_full().child(pane)
@@ -652,7 +667,14 @@ impl GroveShell {
                 shell.update(cx, |shell, cx| {
                     target.update(cx, |s, cx| {
                         s.changes.writing = false;
-                        let mut error = result.as_ref().err().map(ToString::to_string);
+                        // Keep the command and exit status in Git Output. Lead with
+                        // the hook's actual diagnostic in the narrow editor.
+                        let mut error = result.as_ref().err().map(|err| match err {
+                            grove_core::Error::Git { stderr, .. } if !stderr.trim().is_empty() => {
+                                stderr.trim().to_owned()
+                            }
+                            _ => err.to_string(),
+                        });
                         for event in events {
                             if let RepoEvent::CommandExecuted(record) = event {
                                 if let Some(message) = &mut error

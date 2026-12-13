@@ -1,10 +1,13 @@
-//! IDEA-style Read-Only Diff Viewer (`FR-DIFF-01..05, 10, 11`, `docs/03-ui-design.md` §3.6).
+//! IDEA-style Read-Only Diff Viewer (`FR-DIFF-01..05, 10, 11`, `docs/03-ui-design.md` §3.5).
 
+use crate::widgets::{button, icon_button, segment, segments, toolbar};
+use gpui_kit::assets::IconName;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::diff::{Diff, DiffLinePosition, DiffMode, DiffSide};
-use gpui_kit::component::{Sizable as _, h_flex, v_flex};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
     App, Div, Entity, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -106,86 +109,85 @@ pub fn render_diff_pane(
     } else {
         let hunks: usize = diff_data.files.iter().map(|f| f.hunks.len()).sum();
         (
-            format!("{} files", diff_data.files.len()),
+            format!(
+                "{} {}",
+                diff_data.files.len(),
+                if diff_data.files.len() == 1 {
+                    "file"
+                } else {
+                    "files"
+                }
+            ),
             diff_data.total_additions,
             diff_data.total_deletions,
             hunks,
         )
     };
 
-    let split_btn = {
-        let btn = Button::new("diff-mode-split")
-            .xsmall()
-            .label(SharedString::from(i18n.t("diff.mode.split").to_string()));
-        let btn = if current_mode == DiffMode::Split {
-            btn.primary()
+    let split_btn = segment(
+        "diff-mode-split",
+        i18n.t("diff.mode.split").to_owned(),
+        current_mode == DiffMode::Split,
+        theme,
+    )
+    .on_click(move |_, w, cx| {
+        if current_mode != DiffMode::Split {
+            w.dispatch_action(Box::new(ToggleDiffMode), cx)
+        }
+    });
+    let unified_btn = segment(
+        "diff-mode-unified",
+        i18n.t("diff.mode.unified").to_owned(),
+        current_mode == DiffMode::Unified,
+        theme,
+    )
+    .on_click(move |_, w, cx| {
+        if current_mode != DiffMode::Unified {
+            w.dispatch_action(Box::new(ToggleDiffMode), cx)
+        }
+    });
+    let ws_btn = icon_button(
+        "diff-toggle-ws",
+        IconName::Space,
+        if ignoring_ws {
+            "Show whitespace changes"
         } else {
-            btn
-        };
-        btn.on_click(move |_, window, cx| {
-            if current_mode != DiffMode::Split {
-                window.dispatch_action(Box::new(ToggleDiffMode), cx);
-            }
-        })
-    };
-
-    let unified_btn = {
-        let btn = Button::new("diff-mode-unified")
-            .xsmall()
-            .label(SharedString::from(i18n.t("diff.mode.unified").to_string()));
-        let btn = if current_mode == DiffMode::Unified {
-            btn.primary()
-        } else {
-            btn
-        };
-        btn.on_click(move |_, window, cx| {
-            if current_mode != DiffMode::Unified {
-                window.dispatch_action(Box::new(ToggleDiffMode), cx);
-            }
-        })
-    };
-
-    let ws_label = if ignoring_ws {
-        i18n.t("diff.whitespace.ignore")
+            "Ignore whitespace changes"
+        },
+    )
+    .toggled(ignoring_ws)
+    .text_color(to_hsla(if ignoring_ws {
+        theme.colors.accent_default
     } else {
-        i18n.t("diff.whitespace.show")
-    };
-    let ws_btn = {
-        let btn = Button::new("diff-toggle-ws")
-            .xsmall()
-            .label(SharedString::from(ws_label.to_string()));
-        let btn = if ignoring_ws { btn.primary() } else { btn };
-        btn.on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(ToggleIgnoreWhitespace), cx);
-        })
-    };
-
-    let prev_btn = Button::new("diff-prev-hunk")
-        .xsmall()
-        .label(SharedString::from(format!(
-            "↑ {} (⇧F7)",
-            i18n.t("diff.hunk.prev")
-        )))
-        .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(PreviousHunk), cx);
-        });
-
-    let next_btn = Button::new("diff-next-hunk")
-        .xsmall()
-        .label(SharedString::from(format!(
-            "↓ {} (F7)",
-            i18n.t("diff.hunk.next")
-        )))
-        .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(NextHunk), cx);
-        });
-
+        theme.colors.fg_secondary
+    }))
+    .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleIgnoreWhitespace), cx));
+    let prev_btn = icon_button(
+        "diff-prev-hunk",
+        IconName::ChevronUp,
+        format!("{}  ⇧F7", i18n.t("diff.hunk.prev")),
+    )
+    .on_click(|_, w, cx| w.dispatch_action(Box::new(PreviousHunk), cx));
+    let next_btn = icon_button(
+        "diff-next-hunk",
+        IconName::ChevronDown,
+        format!("{}  F7", i18n.t("diff.hunk.next")),
+    )
+    .on_click(|_, w, cx| w.dispatch_action(Box::new(NextHunk), cx));
     let mut left_info = h_flex()
+        .flex_1()
+        .overflow_hidden()
         .items_center()
         .gap(px(8.0))
         .min_w_0()
         .child(
             div()
+                .id("diff-summary-path")
+                .tooltip({
+                    let path = header_label.clone();
+                    move |w, cx| Tooltip::new(path.clone()).build(w, cx)
+                })
+                .min_w_0()
                 .truncate()
                 .text_size(px(theme.typography.caption_size))
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -208,14 +210,16 @@ pub fn render_diff_pane(
             div()
                 .text_size(px(theme.typography.caption_size))
                 .text_color(to_hsla(theme.colors.fg_tertiary))
-                .child(format!("{hunk_count} hunks")),
+                .child(format!(
+                    "{hunk_count} {}",
+                    if hunk_count == 1 { "hunk" } else { "hunks" }
+                )),
         );
 
     if data.path.is_some() && diff_data.files.len() > 1 {
         let on_clear = callbacks.on_clear_file_scope.clone();
         left_info = left_info.child(
-            Button::new("diff-show-all-files")
-                .xsmall()
+            button("diff-show-all-files")
                 .label(SharedString::from(format!(
                     "All {} files",
                     diff_data.files.len()
@@ -224,28 +228,13 @@ pub fn render_diff_pane(
         );
     }
 
-    let toolbar = h_flex()
-        .w_full()
-        .px(px(10.0))
-        .py(px(5.0))
-        .items_center()
-        .justify_between()
-        .gap(px(8.0))
+    let toolbar = toolbar(theme)
         .bg(to_hsla(theme.colors.bg_muted))
-        .border_b_1()
-        .border_color(to_hsla(theme.colors.border_default))
         .child(left_info)
-        .child(
-            h_flex()
-                .items_center()
-                .gap(px(4.0))
-                .flex_shrink_0()
-                .child(split_btn)
-                .child(unified_btn)
-                .child(ws_btn)
-                .child(prev_btn)
-                .child(next_btn),
-        );
+        .child(segments(theme).child(split_btn).child(unified_btn))
+        .child(ws_btn)
+        .child(prev_btn)
+        .child(next_btn);
 
     // Check if the scoped single file (or sole file in commit) has a special hint or empty patch.
     let single_target: Option<&FileDiff> = if data.path.is_some() {
@@ -407,8 +396,7 @@ fn render_special_hint_card(
                         )),
                 )
                 .child(
-                    Button::new("diff-load-large-anyway")
-                        .small()
+                    button("diff-load-large-anyway")
                         .primary()
                         .label(SharedString::from(
                             i18n.t("diff.large.load_anyway").to_string(),
@@ -433,25 +421,5 @@ fn render_special_hint_card(
 }
 
 fn render_empty_diff(title: &str, subtitle: &str, theme: &Theme) -> Div {
-    v_flex()
-        .flex_1()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .p(px(20.0))
-        .gap(px(6.0))
-        .child(
-            div()
-                .text_size(px(theme.typography.view_title_size))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .text_color(to_hsla(theme.colors.fg_primary))
-                .child(SharedString::from(title.to_string())),
-        )
-        .child(
-            div()
-                .max_w(px(360.0))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_secondary))
-                .child(SharedString::from(subtitle.to_string())),
-        )
+    crate::widgets::render_empty_state(title.to_owned(), subtitle.to_owned(), None, theme)
 }

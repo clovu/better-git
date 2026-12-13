@@ -88,6 +88,11 @@ pub fn apply_grove_theme(
         kit.colors.primary_hover = to_hsla(c.accent_hover);
         kit.colors.primary_active = to_hsla(c.accent_active);
         kit.colors.primary_foreground = to_hsla(c.fg_on_accent);
+        // GPUI Kit resolves primary buttons separately from the base accent.
+        kit.colors.button_primary = to_hsla(c.accent_default);
+        kit.colors.button_primary_hover = to_hsla(c.accent_hover);
+        kit.colors.button_primary_active = to_hsla(c.accent_active);
+        kit.colors.button_primary_foreground = to_hsla(c.fg_on_accent);
 
         kit.colors.secondary = to_hsla(c.bg_control);
         kit.colors.secondary_hover = to_hsla(c.bg_hover);

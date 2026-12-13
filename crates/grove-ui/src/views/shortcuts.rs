@@ -31,7 +31,7 @@ pub fn open_shortcuts_dialog(window: &mut Window, cx: &mut App) {
     let subtitle = SharedString::from(i18n.t("shortcuts.subtitle").to_string());
 
     window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
-        let mut groups_col = v_flex().w_full().gap(px(14.0));
+        let mut groups_col = v_flex().w_full().gap(px(18.0));
 
         for &group_key in GROUP_KEYS {
             let entries: Vec<_> = DEFAULT_SHORTCUTS
@@ -51,8 +51,8 @@ pub fn open_shortcuts_dialog(window: &mut Window, cx: &mut App) {
                         .justify_between()
                         .py(px(3.0))
                         .px(px(6.0))
-                        .rounded(px(theme.metrics.control_radius))
-                        .bg(to_hsla(theme.colors.bg_muted))
+                        .border_b_1()
+                        .border_color(to_hsla(theme.colors.border_default))
                         .child(
                             div()
                                 .text_size(px(theme.typography.body_size))

@@ -1,4 +1,4 @@
-//! Vector commit-graph lane painter and reference badges (`FR-HIST-01`, `docs/03-ui-design.md` §3.3).
+//! Vector commit-graph lane painter and reference badges (`FR-HIST-01`, `docs/03-ui-design.md` §3.2).
 
 use gpui_kit::component::h_flex;
 use gpui_kit::{
@@ -135,7 +135,11 @@ fn paint_circle(
 
 /// Render compact inline reference badges (`HEAD`, local branch, remote branch, tag).
 pub fn render_ref_badges(refs: &[Ref], theme: &Theme) -> Div {
-    let mut row = h_flex().items_center().gap(px(4.0)).flex_shrink_0();
+    let mut row = h_flex()
+        .items_center()
+        .min_w_0()
+        .gap(px(4.0))
+        .overflow_hidden();
 
     for r in refs.iter().take(4) {
         let (accent, bg) = match r.kind {
@@ -152,13 +156,7 @@ pub fn render_ref_badges(refs: &[Ref], theme: &Theme) -> Div {
             RefKind::Other => (theme.colors.fg_tertiary, theme.colors.bg_muted),
         };
 
-        let mut label = String::new();
-        if r.is_head && r.kind == RefKind::LocalBranch {
-            label.push_str("● ");
-        } else if r.kind == RefKind::Tag {
-            label.push_str("🏷 ");
-        }
-        label.push_str(&r.short_name);
+        let mut label = r.short_name.clone();
         if let Some(a) = r.ahead
             && a > 0
         {
@@ -174,8 +172,9 @@ pub fn render_ref_badges(refs: &[Ref], theme: &Theme) -> Div {
             .px(px(5.0))
             .py(px(1.0))
             .rounded(px(4.0))
-            .border_1()
-            .border_color(to_hsla(accent))
+            .max_w(px(138.))
+            .min_w_0()
+            .truncate()
             .bg(to_hsla(bg))
             .text_size(px(theme.typography.caption_size - 0.5))
             .text_color(to_hsla(if r.is_head {

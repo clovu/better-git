@@ -1,8 +1,9 @@
 //! Changes-only actions. Hunk navigation uses the Git patch's hunk boundaries,
 //! not the presentation widget's smaller groups of contiguous changes.
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use crate::widgets::{button, icon_button};
+use gpui_kit::assets::IconName;
 use gpui_kit::component::diff::{DiffEvent, DiffLinePosition, DiffLineRange, DiffMode, DiffSide};
-use gpui_kit::component::{Disableable as _, Sizable as _, h_flex};
+use gpui_kit::component::{Disableable as _, h_flex};
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, ParentElement as _, Styled as _, WeakEntity,
     Window, div, px,
@@ -86,7 +87,7 @@ pub(super) fn controls(
 ) -> Div {
     let app = AppState::global(cx);
     let i18n = &app.i18n;
-    let mut row = h_flex().gap(px(6.)).pl(px(10.));
+    let mut row = h_flex().gap(px(6.)).min_w_0().flex_wrap();
     if state.diff.as_ref().is_none_or(|d| d.files.is_empty()) {
         return row;
     }
@@ -98,22 +99,12 @@ pub(super) fn controls(
     let (key, location) = match selection {
         PatchSelection::Hunk(ix) => {
             let hunks = &state.diff.as_ref().unwrap().files[0].hunks;
-            let h = &hunks[ix];
             let key = if unstage {
                 "changes.unstage_hunk"
             } else {
                 "changes.stage_hunk"
             };
-            (
-                key,
-                format!(
-                    "{}/{}  (−{}, +{})",
-                    ix + 1,
-                    hunks.len(),
-                    h.old_start,
-                    h.new_start
-                ),
-            )
+            (key, format!("{}/{}", ix + 1, hunks.len()))
         }
         PatchSelection::Lines(a, b) | PatchSelection::UnifiedLines(a, b) => {
             let key = if unstage {
@@ -131,9 +122,7 @@ pub(super) fn controls(
     };
     let weak = shell.clone();
     row = row.child(
-        Button::new("partial-action")
-            .xsmall()
-            .primary()
+        button("partial-action")
             .label(format!("{} {location}", i18n.t(key)))
             .tooltip(i18n.t("changes.partial_hint").to_owned())
             .disabled(
@@ -154,38 +143,39 @@ pub(super) fn controls(
     if !unstage {
         let weak = shell.clone();
         row = row.child(
-            Button::new("discard-selection")
-                .xsmall()
-                .danger()
-                .label(
-                    i18n.t(if matches!(selection, PatchSelection::Hunk(_)) {
-                        "discard.hunk"
-                    } else {
-                        "discard.lines"
-                    })
-                    .to_owned(),
-                )
-                .disabled(app.git_version.is_none() || !state.can_discard(true))
-                .on_click(move |_, window, cx| {
-                    if let Some(weak) = &weak {
-                        let _ = weak.update(cx, |shell, cx| {
-                            shell.discard_change(true, Some(selection), window, cx)
-                        });
-                    }
-                }),
+            icon_button(
+                "discard-selection",
+                IconName::Undo2,
+                i18n.t(if matches!(selection, PatchSelection::Hunk(_)) {
+                    "discard.hunk"
+                } else {
+                    "discard.lines"
+                })
+                .to_owned(),
+            )
+            .disabled(app.git_version.is_none() || !state.can_discard(true))
+            .on_click(move |_, window, cx| {
+                if let Some(weak) = &weak {
+                    let _ = weak.update(cx, |shell, cx| {
+                        shell.discard_change(true, Some(selection), window, cx)
+                    });
+                }
+            }),
         );
     }
     if !matches!(selection, PatchSelection::Hunk(_)) {
         let ix = state.hunk;
         row = row.child(
-            Button::new("clear-lines")
-                .xsmall()
-                .label(i18n.t("changes.clear_lines").to_owned())
-                .on_click(move |_, _, cx| {
-                    if let Some(weak) = &shell {
-                        let _ = weak.update(cx, |shell, cx| shell.goto_hunk(ix, cx));
-                    }
-                }),
+            icon_button(
+                "clear-lines",
+                IconName::X,
+                i18n.t("changes.clear_lines").to_owned(),
+            )
+            .on_click(move |_, _, cx| {
+                if let Some(weak) = &shell {
+                    let _ = weak.update(cx, |shell, cx| shell.goto_hunk(ix, cx));
+                }
+            }),
         );
     }
     row

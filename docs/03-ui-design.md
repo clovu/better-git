@@ -1,205 +1,143 @@
 # 03 · UI / UX design
 
-> Version 0.1 draft · 2026-12-11 · Status: under review
+> Version 0.2 · 2026-12-14 · macOS / GPUI · M2 implementation baseline
 >
-> Related documents: [Product requirements](01-product-requirements.md) · [Architecture](02-architecture.md) · [Storage](04-storage-model.md) · [Roadmap](05-roadmap.md)
-> The wireframes show structure and emphasis only, not the final visual design. Colors and sizes are initial values and will be adjusted in the visual review in M0.
+> [Product requirements](01-product-requirements.md) · [Architecture](02-architecture.md) · [Storage](04-storage-model.md) · [Roadmap](05-roadmap.md) · [M2 acceptance](m2-acceptance.md)
+
+Use this document for the current workspace layout, interaction rules and design decisions. **Proposed** sections describe future work, not available commands or registered shortcuts. The roadmap owns milestone scope. The linked Rust and theme files own exact runtime values; change this document alongside user-visible changes.
 
 ## 1. From principles to interface
 
-| Principle | What it means for the interface | What to avoid |
-|---|---|---|
-| Content first | Each view has a single visual focus; toolbars hold no more than seven actions | A row of dozens of icon buttons |
-| Clear hierarchy | Three surface layers: material base, content cards, overlays. They are distinguished by background and border | Heavy shadows used to separate layers |
-| A consistent focus model | Five focus areas; the same keys move the selection and trigger actions in every view | A different set of shortcuts for each panel |
-| State → action → new state | After every operation: a status bar hint, the affected area updates, and the Git Output records the command | No visible change after an operation |
-| Progressive disclosure | Advanced options live in the `…` menu, context menus, and the command palette | Dialogs crammed with options |
-| Reversible first | Reversible operations run immediately and offer undo; only irreversible ones ask for confirmation | A confirmation dialog for every operation |
-| Native feel | Follows macOS conventions: `⌘,` for settings, `⌘W` to close, `⌘T` for a new tab, `Esc` to cancel, `⏎` to confirm | Invented shortcuts that clash with the system |
-
-Examples of state → action → new state:
-
-| Operation | Immediate feedback | When it completes |
-|---|---|---|
-| Stage a file | The checkbox and the group count update immediately | The matching hunk in the diff is marked as staged |
-| Commit | The commit button shows progress | A new commit appears at the top of the graph; the status bar updates; the composer is cleared |
-| Check out a branch | The current-branch marker in the sidebar moves | The branch name in the status bar updates; the Git Output records `git switch` |
-| fetch | The status bar shows progress | The status bar shows "Last fetched: just now"; new commits appear in the graph |
+| Design decision | Consequence for the user |
+|---|---|
+| Organize by task | History lets the user review a commit and its patch together. Changes keeps the next commit beside the patch being prepared. |
+| Separate navigation from Git writes | Choosing a branch filters history. It never changes HEAD. Selecting a file previews it; staging is a separate action. |
+| Put actions beside their targets | The title bar holds repository and workspace controls. Whole-file actions belong to Files, partial actions to the diff, and submission to the composer. |
+| Preserve context | A repository tab owns its selection, draft and Git Output. Hiding a panel does not end the session. |
+| Show the effect of a write | Refresh from Git rather than assuming success. Keep failures near the action and leave the command details in Git Output. |
+| Keep destructive actions explicit | Name the target and consequences before discard, amend, reword or undo. Never silently turn an empty index into “commit all”. |
 
 ## 2. Window and layout
 
 ### 2.1 Main window (History workspace)
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ ●●●   acme-api ×   web ×   +              ⌘P Quick Open…           ↑2 ↓1   ⟳ │
-├─────────────┬────────────────────────────────────────┬───────────────────────┤
-│ 1 Sidebar   │ 2 Commit graph                         │ 3 Inspector           │
-│ ⌕ Filter…   │                                        │                       │
-│             │                                        │                       │
-│ ● Changes 12│    ●  a1b2c3d  feat: add graph view  2h│ feat: add graph view  │
-│ ○ History   │    │                                   │ a1b2c3d · 2 hours ago │
-│             │    ●  9f8e7d6  fix: crash on open    1d│ [main] [origin/main]  │
-│             │    ├─╮                                 │ ───────────────────── │
-│ ▾ Local     │    ● │  Merge branch 'feature/graph'   │ Message body…         │
-│   main   ✓  │    │ ●                                 │ ───────────────────── │
-│   feature/x │    ●─╯                                 │ Changed files (4)     │
-│ ▾ Remotes   │                                        │   M  src/graph/mod.rs │
-│   ▾ origin  │                                        │   A  src/graph/lane.rs│
-│ ▾ Tags      │                                        │                       │
-│ ▾ Stash (2) │                                        │                       │
-│             │                                        │                       │
-├─────────────┴────────────────────────────────────────┴───────────────────────┤
-│ 4 Diff  [Side by side | Unified]  [All | Unstaged | Staged]  Hunk 2/7  ↑↓ … ⤢│
-│  12  12   fn layout(&mut self) -> Layout {                                   │
-│  13      -     let lanes = self.lanes.clone();                               │
-│      13  +     let lanes = self.take_lanes();                                │
-├──────────────────────────────────────────────────────────────────────────────┤
-│ ⎇ main ↑2 ↓1  ·  Clean  ·  Fetched 3 seconds ago              Git Output 5 ⌃ │
-└──────────────────────────────────────────────────────────────────────────────┘```
+The diagrams show pane relationships, not literal button text or fixed proportions. Numbers are keyboard focus targets, not extra headings.
 
-- The title bar is transparent and shares its material with the sidebar. The traffic lights are positioned by gpui-kit's `TitleBar`.
-- Repository tabs live in the title bar, in place of the window title.
-- The commit graph is the main screen and always occupies the largest central area.
-- The diff is docked at the bottom by default. The divider can be dragged, and the panel can be maximized.
+```text
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ Welcome   Repository tabs   Open     [History | Changes]    Refresh  Panels … │
+├─────────────────┬─────────────────────────────────────┬───────────────────────┤
+│ 1  Branches     │ 2  Commit graph                     │ 3  Inspector          │
+│ Filter refs…    │ Scope · count     First Parent      │ Subject · SHA         │
+│ All Commits     │ ●  Subject                  10m ago │ Author · time         │
+│ Current branch  │ │  Author · SHA · refs              │ Parents · message     │
+│ Local Branches  │ ●  Earlier commit                   │ Changed files         │
+│ Remotes         ├─────────────────────────────────────┴───────────────────────┤
+│ Tags            │ 4  Diff: selected commit or file           Split | Unified  │
+│                 │    Original                         Modified                │
+├─────────────────┴─────────────────────────────────────────────────────────────┤
+│ Branch · focused area                            Git version   Git Output   ? │
+└───────────────────────────────────────────────────────────────────────────────┘
+```
+
+The branch rail spans the full work area. The diff spans **both** the graph and the inspector so side-by-side review is not restricted to a single column. Git Output replaces the diff in the same space.
+
+The window title identifies the repository and checked-out branch, even while a different ref filters the graph. The toolbar groups Welcome, closable repository tabs and Open on the left; the workspace switch in the middle; refresh, panel toggles, command palette and settings on the right. Short tabs shrink before scrolling horizontally. A tab tooltip disambiguates repositories with the same name by path.
 
 ### 2.2 Focus areas
 
-| Number | Area | Contents | Initial size |
+| Key | History | Changes | Visibility toggle |
 |---|---|---|---|
-| 1 | Sidebar | Workspace entries, branches, remotes, tags, stashes, submodules, worktrees | 240px wide |
-| 2 | Main list | The commit graph in the History workspace; the file list in the Changes workspace | Fills the remaining width |
-| 3 | Right pane | The Inspector in the History workspace; the commit composer in the Changes workspace | 320px wide |
-| 4 | Bottom | The diff viewer or the merge view | 40% of the height |
-| 5 | Git Output | The git commands actually executed | Collapsed by default |
+| `1` | Branches | Optional branch rail | `⌥⌘1` |
+| `2` | Commit graph | Files | Always present |
+| `3` | Inspector | Commit composer | `⌥⌘3` |
+| `4` | Commit diff | Working tree / index diff | `⌥⌘4` toggles the preview slot |
+| `5` | Git Output | Git Output | `⌥⌘5` aliases the preview toggle |
 
-- `1` to `5` focus the corresponding area; `⌥⌘1` to `⌥⌘5` collapse or expand it.
-- The minimum window size is 960 × 600. When the window is too narrow, the right pane collapses first.
-- Panels are resized by dragging their dividers; double-clicking a divider restores the default size. The layout is saved per repository.
+- Outside text inputs, `Tab` and `⇧Tab` move through the five logical targets. Focusing a hidden target reveals it. `4` and `5` switch the contents of the shared preview; the visibility toggle hides whichever is visible.
+- Hiding the focused panel returns focus to the main list. When a refresh removes a focused child, restore a surviving workspace ancestor. Commands must still work if a commit removes the last diff.
+- `RightPane` and `BottomDiff` are historical [focus identifiers](../crates/grove-core/src/model/command.rs), not placement rules. Retain the identifiers for keymap compatibility.
 
 ### 2.3 The two workspaces
 
-| Workspace | Purpose | How to enter |
-|---|---|---|
-| History | Browse the commit graph and inspect commits and diffs | `⌘L`, or click "History" in the sidebar |
-| Changes | Stage, commit, and resolve conflicts | `⌘K`, or click "Changes" in the sidebar |
-
-Layout of the Changes workspace:
-
+```text
+Changes — default layout
+┌───────────────────────────────┬───────────────────────────────────────────────┐
+│ 2  Files    Tree   Stage File │ 4  All | Unstaged | Staged      Hunk action   │
+│ Staged                      1 │    Path · +/− · hunk count    Split | Unified │
+│   M  routes.txt               ├───────────────────────────────────────────────┤
+│ Unstaged                    1 │    Original             │ Modified            │
+│   D  obsolete.txt             │                         │                     │
+├───────────────────────────────┤                         │                     │
+│ 3  Commit | Amend | Reword    │                         │                     │
+│ Summary                       │                         │                     │
+│ Description (optional)        │                         │                     │
+│ □ Add Signed-off-by trailer   │                         │                     │
+│ [         Commit (1)        ] │                         │                     │
+│       Undo Last Commit        │                         │                     │
+└───────────────────────────────┴─────────────────────────┴─────────────────────┘
 ```
-┌─────────────┬────────────────┬─────────────────────────────────┬───────────────────┐
-│ 1 Sidebar   │ 2 Files        │ 4 Diff                          │ 3 Commit          │
-│ ● Changes 12│ Conflicts (1)  │ src/graph/mod.rs     Hunk 2/7   │ ┌───────────────┐ │
-│ ○ History   │   !  src/a.rs  │                                 │ │ Summary       │ │
-│             │ Staged (2)     │  13    -  old                   │ └───────────────┘ │
-│ …           │   M  layout.rs │         +  new    [Stage] [Drop]│ ┌───────────────┐ │
-│             │   A  lane.rs   │                                 │ │ Description   │ │
-│             │ Changes (9)    │                                 │ └───────────────┘ │
-│             │   ?  tmp.log   │                                 │ ☐ Amend previous  │
-│             │                │                                 │[Commit 3 files ⌘⏎]│
-└─────────────┴────────────────┴─────────────────────────────────┴───────────────────┘```
+
+Use the title-bar switch for either workspace. `⌘L` opens History; `⌘K` goes directly to the Changes composer. The Changes switch starts in Files. Switching tasks does not change the checked-out branch.
+
+**Sizing rules** ([window](../crates/grove-ui/src/shell/mod.rs) · [splits](../crates/grove-ui/src/shell/workspace.rs)):
+
+- Open at 1280 × 820 logical pixels; minimum 960 × 600. Drag dividers to resize. Do not depend on saved per-repository pane sizes.
+- History shows Branches by default at widths of 1120 or more. Below that, collapse Branches first, not the inspector. Changes starts without the rail. Explicit rail choices are separate for the two tasks.
+- History initially gives about 27% of window width to the inspector (300–420) and 40% of window height to the preview. The graph and inspector have independent scrolling.
+- In Changes, the left stack starts at 30% of window width (342–450). The composer starts at 44% of window height (306–360), leaving room for feedback and Undo at minimum size. The preview takes the remaining width and full height. Hiding it lets the left stack expand.
 
 ### 2.4 Welcome screen
 
-Shown when no repository is open.
-
-```
-┌──────────────────────────────────────────────────────────────────┐
-│ ●●●                                                              │
-│                                                                  │
-│                              Grove                               │
-│                                                                  │
-│   Recent                                   Start                 │
-│   ┌──────────────────────────────┐        [ Open…         ⌘O ]   │
-│   │ acme-api         2 hours ago │        [ Clone…           ]   │
-│   │ ~/code/acme-api              │        [ Initialize…      ]   │
-│   ├──────────────────────────────┤                               │
-│   │ web                yesterday │        Drop a folder here     │
-│   │ grove             3 days ago │                               │
-│   └──────────────────────────────┘                               │
-│                                                                  │
-│   ⌘1–9 recent repos   ⌘⇧P command palette   ? all shortcuts      │
-└──────────────────────────────────────────────────────────────────┘```
+With no repository open, show Open Repository and recent repositories. The Home button or `⌘⇧O` also opens Welcome without closing existing tabs. Select a recent path to reopen it; pin it, reveal it in Finder or remove it from the recent list. Removal does not delete the repository. Show open errors here. A folder dropped into the window can open a repository.
 
 ## 3. View specifications
 
 ### 3.1 Sidebar
 
-- At the top are the two workspace entries: "Changes" (with the number of uncommitted files) and "History".
-- Below them are collapsible groups: local branches, remotes, tags, stashes, submodules, worktrees.
-- Local branches are grouped into folders by their `/` prefix. The current branch has a ✓ and shows its ahead and behind counts.
-- A filter box at the top (`⌘F`) narrows the tree to matching refs as you type.
-- Keyboard: the arrow keys move through the tree; `⏎` checks out the selected branch. The other bindings are the same as in the commit graph.
+Place **Filter refs…** above All Commits, the current branch and collapsible Local Branches, Remotes and Tags. Keep the checked-out branch marker distinct from the selected history scope. `/` reveals and focuses the filter. Clicking a ref or pressing Return on it changes the graph scope, **not** the checkout. A branch switch made outside Grove refreshes the session through the watcher. Checkout and remote writes belong to M3.
 
 ### 3.2 Commit graph
 
-| Item | Specification |
-|---|---|
-| Row | Ref badges, the commit summary, the author, and a relative time; hovering shows the full summary |
-| Lanes | Eight colors used in rotation, assigned as lanes are allocated and released; merges and forks use smooth curves |
-| Ref badges | The current branch is solid in the accent color; local branches are outlined; remote branches and tags have a muted fill; a detached HEAD gets its own hint |
-| Scope | A toolbar dropdown: all branches, the current branch, or a specific branch |
-| Top | When there are uncommitted changes, a row "Uncommitted changes (12)" sits above the graph; `⏎` opens the Changes workspace |
-| Loading | The first screen appears first and more rows load as you scroll down; a background update shows "Updating…" in the top right corner |
-| Empty state | The repository has no commits yet: a prompt to make the first commit |
+The header gives the active scope and commit count, plus First Parent and the remote visibility toggle. Render a virtualized two-line list: subject and relative time first; author, short SHA and ref badges second. Draw the colored lanes and merge connections alongside the rows. Keep selection legible independently of lane color. Selecting a commit updates the inspector and patch. Distinguish loading, no commits and failure; never invent an initial commit for an unborn branch.
 
 ### 3.3 Inspector
 
-- Upper part: the commit summary, the SHA (click to copy), the author with an avatar placeholder, the absolute time, the parents, and the ref badges.
-- Middle part: the full commit message, selectable and copyable.
-- Lower part: the list of changed files (tree or flat) with status letters and added and removed line counts.
-- Selecting a file shows it in the diff at the bottom.
-- When two commits are selected, the Inspector switches to "Compare" mode and shows the commits and files between them.
+Show the short SHA and Copy SHA action, subject, author, time, parents, message and changed files. A long message scrolls with the inspector rather than growing the workspace. For a merge, label the parents P1, P2, etc. Choosing a parent changes the comparison base and therefore the files and patch. Selecting a file narrows the diff; All Files restores the commit-wide comparison.
 
 ### 3.4 Changes workspace
 
-- The file list has four groups: Conflicted, Staged, Changes, and Untracked. Each group has a count.
-- Tree and flat views can be switched. Each row has a checkbox, a status letter, and a path.
-- Dragging a file onto the "Staged" group stages it.
-- The commit composer is in the right pane: a summary field and a description field, an "Amend previous commit" toggle, and a commit button that states how many files will be committed.
-- When nothing is staged, the button reads "Commit all changes" and asks for confirmation when clicked.
-- When a commit fails (for example, a hook rejects it), git's output is shown in place below the composer instead of in a dialog.
+**Files.** Group rows by Conflicted, Staged, Unstaged and Untracked. Keep Staged and Unstaged as drop targets when empty. A partially staged file can appear in both; the group is part of the identity. Show a status letter, filename and path context. Offer Tree / Flat, folder disclosure, whole-file staging and discard. Conflict rows explain the limitation rather than offering ordinary patch operations.
+
+**Composer.** Keep the summary, optional description, sign-off and submit action together. Template and Recent Messages fill an empty new-commit draft without overwriting work. Sign-off adds a `Signed-off-by` trailer; it does not enable cryptographic signing.
+
+| Mode | What the action changes | Safeguard |
+|---|---|---|
+| Commit | Create a commit from the reviewed index | Require a summary and staged changes. The count is staged files, not selected rows. |
+| Amend | Replace HEAD using the index and edited message | Confirm the rewrite. |
+| Reword | Replace the last message while preserving the previous tree | Confirm the rewrite; leave unrelated staged changes in the index. |
+| Undo Last Commit | Move a local branch back one commit without changing the index or working files | Confirm the target. Requires an available single parent and no conflicting operation. Not an undo for Discard. |
+
+During a write, prevent duplicate submission. On success refresh Changes and History. On failure preserve the draft and show the Git error below Submit so a rejected hook can be corrected and retried. The output log keeps failed and successful attempts separate.
 
 ### 3.5 Diff viewer (IDEA-style)
 
-**Toolbar**, from left to right: the file path with "Hunk n / m"; previous and next hunk; the layout switch (side by side, unified); the comparison scope (all, unstaged, staged, shown only in the Changes workspace); whitespace handling; a `…` menu; and maximize.
+The shared viewer shows path or file count, additions, deletions and hunk count. Split places the original on the left and modified content on the right. Unified shows both in one column. Keep layout, whitespace and previous/next hunk controls together. Clicking a ruler mark scrolls to the change in History. In Changes it also sets the current hunk. **2/7** means the second of seven hunks, not a line count.
 
-**Side-by-side layout**
+History is read-only. Changes adds a scope strip and contextual actions above the viewer:
 
-```
-  12  12 │ fn layout(&mut self) -> Layout {       │ fn layout(&mut self) -> Layout {
-  13     │ -    let lanes = self.lanes.clone();   │ 
-      13 │                                        │ +    let lanes = self.take_lanes();    [Stage] [Drop]
-  14  14 │      Lane::assign(&commits)            │      Lane::assign(&commits)
-  15  15 │          .with(self.opts)              │          .with(self.opts)```
-
-- The old version is on the left and the new version on the right.
-- Between the two line number columns is the action lane. Hovering a hunk shows `»` (stage this hunk) and `×` (discard this hunk).
-- In the "all" scope, staged hunks are drawn in muted colors with a check mark.
-
-**Unified layout**: a single column with `-` and `+` lines; the same two actions appear at the top right corner of each hunk.
-
-**Change marker ruler**: a vertical strip next to the scrollbar that marks every hunk by color. Clicking a mark jumps to it; the current viewport is highlighted.
-
-**Colors**
-
-| Meaning | Background | Emphasis |
+| Preview | `Space` in the diff | `⌫` in the diff |
 |---|---|---|
-| Added | `diff.add.bg` | `diff.add.bg.strong` |
-| Removed | `diff.del.bg` | `diff.del.bg.strong` |
-| Hunk header | `diff.hunk.bg` | — |
+| All | Read-only combined preview | Unavailable |
+| Unstaged | Stage the selected lines or current hunk | Confirm discard of the selected lines or current hunk |
+| Staged | Unstage the selected lines or current hunk | Unavailable |
+| Whitespace filtered, unsupported or forced large preview | No partial writes | Unavailable |
 
-**Special states**
+Drag line numbers to select lines. Split selects one side; use Unified to select both sides of a replacement. Without a line selection, the indicated hunk is the target. Reject a stale preview rather than applying a patch to a different file or index.
 
-| Situation | Display |
-|---|---|
-| Binary file | "Binary file, contents not shown", with the file size and "Show in Finder" |
-| Very large file | A notice of the file size, with "Show anyway" |
-| Whitespace-only differences | A notice, with "Show whitespace differences" |
-| Added or removed file | Only one side is shown |
-| Submodule pointer change | The old and new commits |
+Keep no selection, no difference for the current scope, loading and read failure distinct. For binary content show size information. For oversized content show the limit and an explicit load action. For a submodule pointer show the old and new revisions.
 
-### 3.6 Merge view (IDEA-style)
+### 3.6 Merge view (IDEA-style) — proposed for M5
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -215,7 +153,8 @@ Shown when no repository is open.
 │ ▸ Base version (read-only)                                                                       │
 ├──────────────────────────────────────────────────────────────────────────────────────────────────┤
 │                  [Open in merge tool]  [Save ⌘S]  [Apply and mark resolved ⌘⏎]                   │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘```
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+```
 
 **Semantic colors**, the same as in IDEA:
 
@@ -241,7 +180,7 @@ The pane titles show branch names, never "ours" or "theirs". During a rebase, a 
 
 **Keyboard**
 
-In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflicting changes" have no default shortcuts and have to be bound by the user (see the [JetBrains community discussion](https://intellij-support.jetbrains.com/hc/en-us/community/posts/115000265290-Keyboard-shortcuts-for-merging-conflicts)). Grove provides default bindings for these frequent actions; see §6.7.
+In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflicting changes" have no default shortcuts and have to be bound by the user (see the [JetBrains community discussion](https://intellij-support.jetbrains.com/hc/en-us/community/posts/115000265290-Keyboard-shortcuts-for-merging-conflicts)). Grove proposes default bindings for these frequent actions; see §6.7.
 
 **Completion flow**
 
@@ -252,14 +191,14 @@ In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflictin
 
 **Fallbacks**: "Open in merge tool" and "Open in editor" are always available.
 
-### 3.7 Blame
+### 3.7 Blame — proposed for M4
 
 - The file content is on the right; a narrow column on the left shows the commit summary, author, and relative time for each line.
 - Consecutive lines from the same commit are merged into one block, colored by the commit's age.
 - Hovering shows the full commit card; `⏎` locates the commit in the commit graph.
 - Toolbar: revision picker, ignore whitespace, view the file at that revision, and file history.
 
-### 3.8 Interactive rebase editor
+### 3.8 Interactive rebase editor — proposed for M6
 
 - Top to bottom is git's application order (oldest first), with a line at the top that says so.
 - Each row: an action label, the SHA, and the commit summary. Action labels are colored: pick gray, reword yellow, edit blue, squash purple, fixup light purple, drop red.
@@ -267,7 +206,7 @@ In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflictin
 - Single keys set the action: `p`, `r`, `e`, `s`, `f`, `d`.
 - `⌘⏎` starts and `Esc` cancels. Once started, the status bar shows progress and offers continue, skip, and abort.
 
-### 3.9 Recovery Center
+### 3.9 Recovery Center — proposed for M4
 
 - The left side picks a ref, HEAD by default; the right side shows that ref's reflog as a timeline.
 - Each entry: relative time, a description of the action (commit, checkout, reset, rebase…), the SHA, and the commit summary.
@@ -276,316 +215,167 @@ In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflictin
 
 ### 3.10 Command palette and Quick Open
 
-- A centered overlay, 640px wide.
-- At the top are the input field and scope tabs: All, Commands, Branches, Files, Commits, Repositories. `Tab` cycles the scope.
-- An empty query shows recent commands and suggestions based on the current state, such as "Stage all" next to "3 files are not staged".
-- Each row: an icon, a title, its group, and a shortcut hint.
-- Fuzzy matching highlights the matched characters; recency and frequency contribute to the ranking.
-- Unavailable commands are still listed, but grayed out with the reason on the right, such as "No staged changes".
+`⌘⇧P` opens a 640px command dialog. With an empty query, group registered commands by category. Rank query matches using fuzzy matching and command usage. Repository tools include Open in Terminal, Open in Editor, Reveal in Finder and Copy Repository Path. A multi-scope Quick Open for branches, files and commits is a proposal, not a second M2 search surface.
 
 ### 3.11 Shortcut cheat sheet
 
-Opened with `?`. It lists the bindings available in the current focus area, grouped by area, with "Open the keymap file" at the bottom.
+`?` opens a grouped reference for default shortcuts outside text inputs. `Esc` dismisses it. Keep the default hints aligned with the registered bindings. The sheet is not a live preview of user overrides; edit those from Settings → Key Bindings.
 
 ### 3.12 Settings
 
-A separate window (`⌘,`) with categories on the left:
+Open a separate settings window with `⌘,`. Use a category rail and a scrollable content area. `⌘W` in Settings closes that window, not a repository tab.
 
-| Category | Contents |
+| Category | M2 controls |
 |---|---|
-| Appearance | Follow system, light, dark; theme; density; font size; translucency |
-| Git | User name and email; default pull strategy; when to fetch; remote management; credentials |
-| Diff | Default layout; whitespace handling; context lines; tab width; syntax highlighting |
-| Key bindings | Presets; search bindings; open the keymap file |
-| Advanced | Log level; cache usage and "Clear cache"; show the data directory in Finder |
+| Appearance | Follow System, Light or Dark; Comfortable or Compact; code font size; translucent sidebar and title bar |
+| Git | Terminal, editor and default pull strategy. The pull preference does not enable remote operations. |
+| Diff | Initial layout, whitespace handling and context lines for new tabs |
+| Key Bindings | Keymap errors, file location, Open keymap.json, example and action names |
+| Advanced | Log level, restore tabs on startup, show data directory |
 
 ### 3.13 Git Output
 
-- One line per command: time, command text (monospace), duration, exit code.
-- Expanding a line shows stdout and stderr.
-- A filter shows failures only. The context menu copies the command.
-- Credentials are redacted.
+Open with `5` or the footer button. Show recorded Git writes for the active repository, not all reads or non-Git file edits. Display the redacted command, time, exit status and duration. Click to expand or collapse stdout and stderr, use Failures Only to narrow the list, and right-click to copy the command. Use `4` to resume patch review.
 
 ### 3.14 Status bar, notifications, and progress
 
-- Left side of the status bar: the current branch, its upstream, the ahead and behind counts, and a summary of the working tree.
-- Center of the status bar: the operation in progress with its progress bar and a cancel button.
-- Right side of the status bar: the time of the last fetch and the Git Output toggle.
-- Notifications appear in the bottom right corner. Success notices disappear after 4 seconds and offer "Undo" where applicable. Error notices stay until dismissed and offer "Show output".
+The left side identifies the checked-out branch, watcher or write state and focused area. The right side includes non-default zoom, Git availability/version, Git Output and shortcut help. Surface invalid keymaps with a pointer to Settings. Show actionable errors near Files or Submit, not only in a transient notification.
 
 ### 3.15 Dialogs
 
-A confirmation for a destructive action:
+Use a native confirmation prompt for destructive writes. Name the operation and path, selection or commit. Explain what is lost and what remains. A failed write must not look like cancellation. Cancelling a prompt must not change the worktree, index or branch.
 
-```
-┌────────────────────────────────────────────────────┐
-│ Discard changes in 3 files?                        │
-│                                                    │
-│ This cannot be undone. Uncommitted changes in      │
-│ these files will be deleted:                       │
-│   src/graph/mod.rs                                 │
-│   src/graph/lane.rs                                │
-│   README.md                                        │
-│                                                    │
-│                      [ Cancel Esc ]  [ Discard ⏎ ] │
-└────────────────────────────────────────────────────┘```
-
-- The title is "action + target". The body states the consequences, and details use a monospace font.
-- The confirm button uses the danger color and names the action. `⏎` confirms and `Esc` cancels.
-- Failed operations do not use dialogs; they are shown in place.
+- **Discard:** restore tracked content from the index or delete untracked content. A partial discard reverses only the reviewed lines or hunk. Staged content stays in the index. Undo Last Commit cannot recover discarded edits.
+- **Batch discard:** preflight all files. Restoring tracked files and cleaning untracked files are separate steps, not one atomic transaction. Inspect Git Output on failure.
+- **Amend / Reword / Undo:** show the rewrite target. A changed HEAD invalidates the old target; do not reuse a stale confirmation.
 
 ## 4. Interaction patterns
 
-| Pattern | Specification |
-|---|---|
-| Selection | Click selects one; `⌘`-click adds to the selection; `⇧`-click selects a range; on the keyboard, the arrow keys combine with `⇧` |
-| Drag and drop (v0.1) | Files dragged onto the "Staged" group; a folder dragged into the window opens the repository |
-| Drag and drop (P1) | Branch onto branch means merge or rebase; commit onto branch means cherry-pick |
-| Context menus | Available for commits, branches, tags, stashes, files, hunks, and remotes; items show their shortcuts; the first item matches `⏎` |
-| Hover | Commit rows show the full message; ref badges show upstream information; hunks show the original lines |
-| Empty state | An icon, one sentence, one primary action, and its shortcut |
-| Loading | Skeleton screens for lists; operation progress in the status bar; input is never blocked |
+| User intent | Interaction | Boundary |
+|---|---|---|
+| Inspect a file | Click a row to load its patch; Return focuses the preview | Merely reviewing a file never stages it. |
+| Select several files | `⌘`-click toggles a row; `⇧`-click selects a range of visible rows | Do not combine staging and unstaging in one write. |
+| Move files between groups | Drag rows to Staged / Unstaged, use `Space`, or use the Files action | The focused list acts on whole files, not the visible hunk. |
+| Act on a patch | Choose the scope and select lines or navigate to a hunk | Keep the reviewed scope, path and selection together; see §3.5. |
+| Ignore untracked paths | Right-click → Add to .gitignore…; File → Edit .gitignore… also works without selection | Preview literal root-relative rules. Do not overwrite a concurrent edit. |
+| Recover from a rejected commit | Read the inline failure, inspect Git Output, correct the cause, retry | Keep the draft and sign-off choice; never retry automatically. |
+| Follow an external edit | Refresh the affected session and preview; `⌘R` is the fallback | Do not lose drafts or reset unaffected tabs. |
 
 ## 5. Visual design
 
 ### 5.1 Theme tokens
 
-The token types and loading are described in [Architecture](02-architecture.md) §4.4. The tables below give the initial values of the two built-in themes.
+Use semantic tokens rather than encoding hex values in views. The [token definitions](../crates/grove-theme/src/tokens.rs) define the vocabulary. [Grove Light](../themes/grove-light.json) and [Grove Dark](../themes/grove-dark.json) define the palettes. The [GPUI adapter](../crates/grove-ui/src/theme/mod.rs) maps them to framework controls, including the distinct primary button states.
 
-**Core tokens**
-
-| Token | Light | Dark | Purpose |
-|---|---|---|---|
-| `bg.app` | `#ECECEE` | `#1C1D20` | Window base |
-| `bg.sidebar` | `#F4F5F7B8` | `#26272BB3` | Material tint of the sidebar and title bar |
-| `bg.card` | `#FFFFFF` | `#232428` | Content cards |
-| `bg.muted` | `#F6F7F9` | `#2A2B30` | Table headers, line number gutters, label backgrounds |
-| `bg.control` | `#EFEFF2` | `#33343A` | Input fields, secondary buttons |
-| `bg.hover` | `#0000000A` | `#FFFFFF0D` | Hover |
-| `bg.active` | `#00000014` | `#FFFFFF1A` | Pressed |
-| `bg.elevated` | `#FFFFFF` | `#2F3036` | Overlays, menus, dialogs |
-| `bg.overlay` | `#00000033` | `#00000066` | Modal scrim |
-| `fg.primary` | `#1D1D1F` | `#F2F2F4` | Body text |
-| `fg.secondary` | `#6E6E73` | `#A1A1A8` | Secondary text |
-| `fg.tertiary` | `#9B9BA1` | `#6F6F76` | Captions |
-| `fg.disabled` | `#C0C0C6` | `#55555C` | Disabled |
-| `fg.on-accent` | `#FFFFFF` | `#FFFFFF` | Text on the accent color |
-| `border.default` | `#E2E3E7` | `#383940` | Borders and dividers |
-| `border.strong` | `#CDCED3` | `#4A4B53` | Control borders |
-| `focus.ring` | `#007AFF8C` | `#0A84FF8C` | Focus ring |
-| `accent.default` | `#007AFF` | `#0A84FF` | Primary buttons, the current branch, selection |
-| `accent.hover` | `#0A6FE3` | `#3D96FF` | |
-| `accent.active` | `#075FC4` | `#5CA8FF` | |
-| `accent.subtle` | `#007AFF1A` | `#0A84FF26` | Background of selected rows |
-| `status.success` | `#34C759` | `#32D74B` | |
-| `status.warning` | `#FF9500` | `#FF9F0A` | |
-| `status.danger` | `#FF3B30` | `#FF453A` | |
-
-**Git semantics**
-
-| Token | Light | Dark |
-|---|---|---|
-| `git.added` | `#1A7F37` | `#3FB950` |
-| `git.deleted` | `#CF222E` | `#F85149` |
-| `git.modified` | `#9A6700` | `#D29922` |
-| `git.renamed` | `#0969DA` | `#58A6FF` |
-| `git.untracked` | `#6E7781` | `#8B949E` |
-| `git.conflict` | `#CF222E` | `#F85149` |
-
-**Diff**
-
-| Token | Light | Dark |
-|---|---|---|
-| `diff.add.bg` | `#E3F5E8` | `#2EA04326` |
-| `diff.add.bg.strong` | `#A9E8B8` | `#2EA04366` |
-| `diff.add.fg` | `#167732` | `#3FB950` |
-| `diff.del.bg` | `#FDEBE9` | `#F8514921` |
-| `diff.del.bg.strong` | `#FFC4C0` | `#F8514966` |
-| `diff.del.fg` | `#CF222E` | `#FF7B72` |
-| `diff.hunk.bg` | `#EEF3FA` | `#1E2530` |
-| `diff.hunk.fg` | `#5A6B82` | `#8B98AC` |
-
-**Merge**
-
-| Token | Light | Dark |
-|---|---|---|
-| `conflict.ours.bg` | `#E3F5E8` | `#2EA04326` |
-| `conflict.theirs.bg` | `#E3EDFD` | `#388BFD26` |
-| `conflict.both.bg` | `#FDEAE8` | `#F8514933` |
-| `conflict.resolved.bg` | `#F1F2F4` | `#2A2B30` |
-
-**Commit graph lanes**
-
-| Token | Light | Dark |
-|---|---|---|
-| `lane.1` | `#0969DA` | `#58A6FF` |
-| `lane.2` | `#1A7F37` | `#3FB950` |
-| `lane.3` | `#9A6700` | `#D29922` |
-| `lane.4` | `#8250DF` | `#A371F7` |
-| `lane.5` | `#BF3989` | `#F778BA` |
-| `lane.6` | `#0E7C86` | `#39C5CF` |
-| `lane.7` | `#BC4C00` | `#F0883E` |
-| `lane.8` | `#CF222E` | `#FF7B72` |
-
-Colors are written as `#RRGGBB` or `#RRGGBBAA`. Every foreground and background combination has to pass the contrast test in `grove-theme`.
+| Purpose | Token families and use |
+|---|---|
+| Surfaces | `bg.app`, `bg.sidebar`, `bg.card`, `bg.muted`, `bg.control`, `bg.elevated`, `bg.overlay` |
+| Hierarchy | `fg.primary` for the task, `fg.secondary` for context, `fg.tertiary` for metadata, `fg.disabled` for unavailable controls |
+| Selection and interaction | `bg.hover`, `bg.active`, `accent.subtle`, `focus.ring`, `border.default`, `border.strong` |
+| Primary action | `accent.default`, `accent.hover`, `accent.active` paired with `fg.on-accent` |
+| Git and feedback | `git.*` for file status, `status.*` for operation feedback, `lane.1`–`lane.8` for graph relationships |
+| Patch semantics | `diff.add.*`, `diff.del.*`, `diff.hunk.*`; `conflict.*` reserved for the proposed merge view |
 
 ### 5.2 Material and layering
 
-- The sidebar and title bar use a translucent material that lets what is behind the window show through.
-- The commit graph, the Inspector, and the diff are each a rounded card floating above the material, with 8px between cards.
-- The material falls back to opaque in these cases: the system has "reduce transparency" turned on; the platform does not support blur; the user turned translucency off in the settings.
-- Dark and light are designed as separate sets rather than a simple color inversion. In dark mode, large areas of saturated color are avoided.
+Keep the branch rail visually secondary. The title bar can share its material; the footer uses a quieter surface. Use continuous content panes with thin separators, not a rounded card per section. `bg.card` names the content surface, not a requirement to draw cards. Reserve elevation for overlays or the selected item in a segmented control. When translucency is unavailable or disabled, use opaque surfaces.
 
 ### 5.3 Typography
 
-| Use | Font | Size | Line height |
-|---|---|---|---|
-| Interface body text | System UI font | 13px | 18px |
-| Secondary text | System UI font | 12px | 16px |
-| Captions | System UI font | 11px | 14px |
-| View titles | System UI font, Medium | 15px | 20px |
-| Dialog titles | System UI font, Semibold | 17px | 22px |
-| Code and SHAs | SF Mono, falling back to JetBrains Mono and Menlo | 12px | 18px |
-| Commit message input | SF Mono, with the same fallbacks | 13px | 19px |
+| Role | Default logical size | Use |
+|---|---|---|
+| Dialog / view title | 17 / 15 | Dialog headings, inspector subject and important state titles |
+| Body / commit input token | 13 | File names, summaries, primary content; use semibold for headings |
+| Secondary / caption | 12 / 11.5 | Controls, paths, counts, time and other supporting details |
+| Code | 12, user adjustable | Monospaced code and patch text |
 
-gpui-kit's default font size is 16px. The theme bridge changes the interface font size to 13px, and the components scale accordingly.
+Use the system UI font (`.SystemUIFont`) and Menlo for monospace. Keep the filename prominent when space is tight; move parent directories to secondary text and make full paths discoverable. Do not let a long SHA, path or subject move essential actions out of reach.
 
 ### 5.4 Dimensions
 
-| Item | Value |
-|---|---|
-| Spacing base unit | 4px; commonly 4, 8, 12, 16, 24 |
-| Control corner radius | 6px |
-| Card corner radius | 10px |
-| Overlay corner radius | 12px |
-| Primary buttons and segmented controls | Capsule shaped |
-| Title bar height | 34px |
-| Toolbar height | 36px |
-| List row height | 28px comfortable; 24px compact |
-| Border width | 1px |
-| Overlay shadow | 0 8px 28px rgba(0, 0, 0, 0.14) |
+Values below are GPUI logical pixels, not Retina backing pixels. Shared geometry lives in [widgets](../crates/grove-ui/src/widgets/mod.rs) and the theme metrics.
 
-Density has two levels: comfortable and compact. The compact level reduces row heights and spacing but keeps the font size.
+| Element | Baseline |
+|---|---|
+| Spacing | 4 base unit; 8 between related controls, 12 panel inset, 16 between main toolbar groups |
+| Main title bar / panel toolbar / footer | 48 / 42 minimum / 30 |
+| Standard button / icon button | 26 high / 26 × 26; 9 horizontal padding on text buttons |
+| Segments | 24 high inside a 2 inset group; selected state uses a raised fill and stronger text |
+| Sidebar and file rows | 32 Comfortable / 26 Compact |
+| Two-line graph rows | 50 Comfortable / 44 Compact (base row + 18) |
+| Status badge / primary submit | 18 square / 30 high |
+| Control radius / divider | 6 / 1 |
+
+Density changes list rhythm, not the standard hit area of toolbar buttons. Use the shared `button`, `icon_button`, `segments`, `segment`, `toolbar`, `heading`, `metadata` and `file_badge` helpers before adding view-specific geometry.
 
 ### 5.5 Icons
 
-- Icons come from the set bundled with gpui-kit; no second icon set is introduced.
-- Toolbar icons are 16px and inline icons are 14px.
-- Every icon button must have a tooltip that includes its shortcut.
+Use the GPUI Kit asset set loaded by the [application](../crates/grove-app/src/main.rs). Shared glyphs are 15px. Give icon-only actions an accessible name and a tooltip, including the shortcut where applicable. Retain status letters and addition/removal signs; color alone is not a label.
 
 ### 5.6 Motion
 
-| Situation | Duration |
-|---|---|
-| Hover and press | 120ms |
-| Panel collapse and expand | 180ms |
-| Overlay appear and disappear | 220ms |
-
-All transitions use ease-out. When the system has "reduce motion" turned on, every transition duration becomes 0.
+Panel changes should not delay focus or obscure a Git operation. Prefer direct state changes. If adding animations, respect Reduce Motion; M2 does not prescribe custom animation timings.
 
 ## 6. Keyboard
 
 ### 6.1 Design rules
 
-1. Keys without modifiers only take effect when the focus is not in a text input.
-2. Destructive actions always require confirmation and are never placed on a single key that is easy to press by accident.
-3. A key keeps the same kind of meaning across views. For example, `Space` always toggles and `⏎` is always the primary action.
-4. IDEA's bindings are borrowed where they do not clash with macOS: `F7` and `⇧F7` to move between hunks, `⌘K` to commit, `⌘⇧K` to push, `⌘D` to view the diff.
-5. Every binding can be changed in the keymap file.
+These are macOS defaults from [the keymap](../crates/grove-ui/src/keymap/mod.rs), not every proposed product shortcut. Text entry takes precedence over unmodified shell shortcuts. Scope `Space` and `⌫` to the focused Changes surface. A discard shortcut opens a prompt; it never means immediate deletion. Keep menu actions, tooltips and shortcut help consistent with these defaults.
 
 ### 6.2 Global
 
 | Key | Action |
 |---|---|
-| `⌘⇧P`, `:` | Command palette |
-| `⌘P` | Quick Open |
-| `⌘⇧F` | Search commits |
-| `⌘E` | Switch repository |
-| `⌘T` | New repository tab |
-| `⌘W` | Close tab |
-| `⌘⇧[`, `⌘⇧]` | Previous and next tab |
-| `⌘1` … `⌘9` | Switch to the nth tab |
-| `⌘K` | Switch to Changes and focus the commit composer |
-| `⌘L` | Switch to History and focus the commit graph |
-| `⌘D` | Focus the diff panel |
-| `⌘B` | Branch actions popup |
-| `⌘N` | New branch |
-| `⌘⇧K` | Push |
-| `⌘R`, `F5` | Refresh |
-| `⌘Z`, `⌘⇧Z` | Undo, redo |
-| `⌘,` | Settings |
-| `⌘F`, `/` | Find in the current view |
-| `⌘[`, `⌘]` | Navigate back and forward |
-| `⌘+`, `⌘-`, `⌘0` | Zoom the interface |
-| `⌘⇧'` | Maximize the current panel |
-| `⌘⇧F12` | Focus mode |
-| `⌥⌘1` … `⌥⌘5` | Collapse or expand the nth area |
-| `?` | Shortcut cheat sheet |
-
-In v0.1, `⌘Z` only covers staging-type interface operations. Undoing operations that change refs is [FR-SAFE-03](01-product-requirements.md#311-safety-net), which is P1.
+| `⌘O` / `⌘⇧O` | Open a repository / toggle Welcome |
+| `⌘W` / `⌘Q` | Close the active repository tab or Settings window / quit |
+| `⌃Tab` or `⌘⇧]` | Next repository tab |
+| `⌃⇧Tab` or `⌘⇧[` | Previous repository tab |
+| `⌘⇧P` or `:` | Command palette |
+| `⌘,` / `?` | Settings / shortcut reference |
+| `⌘R` / `⌥⌘R` | Refresh repository / reveal in Finder |
+| `⌘L` / `⌘K` | History graph / Changes composer |
+| `⌥⌘1` / `⌥⌘3` / `⌥⌘4` | Toggle Branches / Inspector or Composer / preview (`⌥⌘5` also toggles preview) |
+| `⌘+` or `⌘=` / `⌘−` / `⌘0` | Zoom in / out / reset |
 
 ### 6.3 General (focus not in an input field)
 
 | Key | Action |
 |---|---|
-| `1` … `5` | Focus the nth area |
-| `Tab`, `⇧Tab` | Cycle through the focus areas |
-| `↑`, `↓` or `k`, `j` | Move the selection |
-| `←`, `→` or `h`, `l` | Collapse and expand; in the side-by-side view, switch sides |
-| `⇧↑`, `⇧↓` | Extend the selection |
-| `⏎` | Primary action |
-| `Space` | Toggle |
-| `⌫` | Delete or discard (requires confirmation) |
-| `Esc` | Return to the previous focus, close an overlay, clear a filter |
-| `Home`, `End` | Jump to the beginning or the end |
+| `1`–`5` | Reveal and focus the area in §2.2 |
+| `Tab` / `⇧Tab` | Cycle focus forward / backward |
+| `j` or `↓` / `k` or `↑` | Next / previous selection in a list |
+| `g` or Home / `⇧G` or End | First / last selection |
+| `⏎` | Open a recent repository, apply a ref scope or focus the selected item's diff |
 
 ### 6.4 Commit graph and sidebar
 
 | Key | Action |
 |---|---|
-| `⏎` | Check out the selected branch; for a commit, enter detached HEAD with a prompt |
-| `Space` | Mark or unmark "compare selected" |
-| `n` | Create a branch at the selection |
-| `t` | Create a tag at the selection |
-| `m` | Merge the selected branch into the current branch |
-| `r` | Rebase the current branch onto the selection |
-| `c` | Cherry-pick the selected commits |
-| `v` | Revert the selected commits |
-| `e` | Reword the selected commit's message |
-| `⇧R` | Reset the current branch to the selection |
-| `⌫` | Delete the selected branch or tag |
-| `⌘C` | Copy the SHA |
+| `/` | Reveal the branch rail and focus Filter refs… |
+| `⌥⌘F` / `⌥⌘B` | Toggle First Parent / remote visibility |
+| `⌘⇧C` | Copy selected commit SHA |
+| `⏎` | In Branches, apply the scope. In the graph or inspector, focus Diff. No checkout. |
 
 ### 6.5 Changes workspace
 
 | Key | Action |
 |---|---|
-| `Space` | Stage or unstage |
-| `a` | Stage all; when everything is staged, unstage all |
-| `⌫` | Discard (requires confirmation) |
-| `i` | Add to `.gitignore` |
-| `⏎` | Open the diff and focus it |
-| `e` | Open in an editor |
-| `c`, `⌘K` | Focus the commit composer |
-| `⌘⏎` | Commit |
-| `⌘⇧A` | Toggle "Amend previous commit" |
+| `Space` / `⌫` in Files | Stage or unstage selected files / request discard |
+| `⏎` in Files | Focus the preview |
+| `c` or `⌘K` | Focus the commit composer |
+| `⌘⇧A` | Toggle Amend |
+| `⌘⏎` | Submit the current mode, including confirmation where required |
 
 ### 6.6 Diff viewer
 
 | Key | Action |
 |---|---|
-| `]`, `F7` | Next hunk |
-| `[`, `⇧F7` | Previous hunk |
-| `Space` | Stage or unstage the current hunk; with a line selection, the selected lines |
-| `v` | Start or end a line selection |
-| `⌫` | Discard the current hunk (requires confirmation) |
-| `m` | Toggle side-by-side and unified |
-| `w` | Cycle whitespace handling |
-| `z` | Collapse or expand unchanged regions |
-| `-`, `=` | Decrease and increase context lines |
-| `⌘C` | Copy the selected lines |
+| `4` / `5` | Focus Diff / Git Output |
+| `⌘D` / `⌥⌘W` | Toggle Split / Unified layout; toggle whitespace filtering, respectively |
+| `F7` or `⌥↓` / `⇧F7` or `⌥↑` | Next / previous hunk; reveal the diff if needed |
+| `Space` / `⌫` in Changes Diff | Stage or unstage / request discard for the eligible selection or hunk (§3.5) |
 
-### 6.7 Merge view
+### 6.7 Merge view — proposed for M5
 
 | Key | While editing | Action |
 |---|---|---|
@@ -603,7 +393,7 @@ In v0.1, `⌘Z` only covers staging-type interface operations. Undoing operation
 
 "While editing" means the focus is in the text editor of the merge result.
 
-### 6.8 Interactive rebase editor
+### 6.8 Interactive rebase editor — proposed for M6
 
 | Key | Action |
 |---|---|
@@ -615,71 +405,49 @@ In v0.1, `⌘Z` only covers staging-type interface operations. Undoing operation
 
 ### 6.9 The keymap file
 
-Located at `~/Library/Application Support/Grove/keymap.json`. Later entries override earlier ones, and the user's entries override the defaults.
+Open `~/Library/Application Support/Grove/keymap.json` from Settings → Key Bindings. Restart Grove after editing. Later entries in the same context take precedence. `null` unbinds a key. If validation fails, Grove keeps the default bindings and reports the error.
 
 ```json
 {
   "bindings": [
-    { "key": "cmd-shift-p", "action": "grove::ShowCommandPalette" },
-    { "key": "space", "action": "grove::ToggleStage",
-      "context": "ChangesList || DiffViewer" },
+    { "key": "ctrl-g t", "action": "grove::ToggleFileTree", "context": "ChangesList && !Input" },
     { "key": "cmd-k", "action": null }
   ]
 }
 ```
 
-- An `action` of `null` removes a binding.
-- `context` is a condition expression. Available conditions: `ChangesList`, `Graph`, `Sidebar`, `DiffViewer`, `MergeView`, `MergeEditing`, `TextInput`, `Palette`, `Dialog`, and their `!` negations.
-- Keys are written in gpui's notation; multi-key sequences are separated by spaces.
-- The shortcuts shown in the command palette are resolved directly from the bindings in effect and never need to be maintained by hand.
+Use GPUI notation with spaces between strokes. Check the active key contexts in [the shell](../crates/grove-ui/src/shell/mod.rs): for example `GroveShell`, `Graph`, `Sidebar`, `ChangesWorkspace`, `ChangesList`, `ChangesDiff` and `DiffViewer`. An action name is not a translated menu label.
 
 ## 7. Component mapping
 
-Grove's own widgets are built on gpui-kit 0.13.0. The component library's types do not leave `grove-ui`.
-
-| Grove needs | gpui-kit component | What Grove builds itself |
+| Surface | Implementation | Responsibility |
 |---|---|---|
-| Window skeleton | `Root`, `TitleBar`, `Dock`, `Sidebar`, `StatusBar`, `Toolbar` | Saving and restoring the layout |
-| Repository tabs | `Tabs` | Styling inside the title bar |
-| Commit graph list | `VirtualList` | Drawing lanes and connections |
-| File tree and file list | `Tree`, `List` | The checkbox column and grouping |
-| Buttons, inputs, selection | `Button`, `Input`, `Select`, `Checkbox`, `Switch` | — |
-| Commit message input | `Editor` | Width hints for the summary and description |
-| Diff viewer | `Diff` | The stage, unstage, and discard actions; the change marker ruler |
-| Merge view | `Editor`, `Resizable` | Three-pane alignment, synchronized scrolling, accept actions |
-| Command palette | `Command`, `Dialog` | Fuzzy matching, ranking, scope switching |
-| Menus | `Menu` | — |
-| Dialogs and notifications | `Dialog`, `Notification`, `Progress` | Wording templates for destructive actions |
-| Settings | `Settings`, `Form` | The contents of each category |
-| Key hints | `Kbd` | — |
+| Window and panels | [Shell](../crates/grove-ui/src/shell/mod.rs), [workspace](../crates/grove-ui/src/shell/workspace.rs) | GPUI Kit Root, TitleBar, horizontal and vertical resizable groups, tab strip and footer. The shell owns focus and action dispatch. |
+| Repository context | [Session](../crates/grove-ui/src/shell/session.rs), [Welcome](../crates/grove-ui/src/shell/welcome.rs) | Per-tab data, navigation, recent repositories and open errors |
+| History | [Graph](../crates/grove-ui/src/shell/graph_canvas.rs), [inspector](../crates/grove-ui/src/shell/inspector.rs) | Virtual rows, painted lanes and badges, parent and file selection |
+| Changes | [Files and Output](../crates/grove-ui/src/shell/changes.rs), [composer](../crates/grove-ui/src/shell/composer.rs) | Grouped rows, drag targets, input and textarea drafts, confirmation and result feedback |
+| Patch review | [Diff pane](../crates/grove-ui/src/shell/diff_pane.rs), [partial actions](../crates/grove-ui/src/shell/partial.rs) | Shared GPUI Diff, marker ruler, scope checks and selection mapping |
+| App-level surfaces | [Menu](../crates/grove-app/src/menu.rs), [palette](../crates/grove-ui/src/views/palette.rs), [shortcuts](../crates/grove-ui/src/views/shortcuts.rs), [settings](../crates/grove-ui/src/views/settings.rs) | Native menu, Command and Dialog overlays, separate preferences window |
 
-The component library's limits create two main risks, each with a fallback:
-
-| Risk | Fallback |
-|---|---|
-| Alignment and synchronized scrolling of three `Editor`s cannot be achieved, or perform poorly | Ship the inline conflict mode first. `DiffFile::parse_conflicts` has built-in accept current, accept incoming, and accept both |
-| The marker lane of the `Diff` component is not sufficient | Draw an action lane inside `grove-ui` and overlay it on the component |
-
-Both are verified with a technical spike at the start of M1 and M5 respectively.
+Keep Git semantics in the existing services and adapters. Use the same action for equivalent menu, keyboard and toolbar paths. Do not add another dock, status strip or panel heading solely to duplicate a control already in context.
 
 ## 8. Accessibility and internationalization
 
-| Item | Specification |
-|---|---|
-| Focus ring | 2px in `focus.ring`, always visible |
-| Contrast | The built-in themes pass an automated contrast test; third-party themes produce a warning but are not blocked |
-| Reduce motion | Read from the system settings; transition durations become 0 |
-| Reduce transparency | Read from the system settings; materials fall back to opaque |
-| Zoom | `⌘+`, `⌘-`, `⌘0`, from 80% to 200% |
-| Interface language | All strings go through the translation function; layouts tolerate changes in text length |
+- Keep focus distinguishable from selection: the panel has a focused top edge, controls have their own focus treatment, and selected rows have a separate fill. Provide roles, names and selected states for custom controls.
+- The [contrast tests](../crates/grove-theme/src/contrast.rs) check designated foreground/background pairs in both built-in themes. They are not a full accessibility audit. Verify VoiceOver, larger text and keyboard-only operation separately.
+- Respect Reduce Transparency when deciding whether to use translucent surfaces. Zoom is bounded to 80–200% and changes the window rem size; fixed pixel dimensions do not all scale with it.
+- Prefer [locale entries](../locales/en-US.json) for user-facing text. Some controls still use English literals. Test longer labels before claiming complete localization.
 
 ## 9. Implementation notes
 
-| Topic | Notes |
-|---|---|
-| Commit graph | The list is virtualized and only visible rows are rendered; lanes and connections are drawn per row in a custom element |
-| Diff | The patch text is produced by grove-git and handed to the `Diff` component; highlighting runs on a background thread |
-| Merge | The two side `Editor`s are read-only; conflicts are marked with range decorations; accept actions are gutter buttons; the ruler uses the overview ruler decorations |
-| Command palette | Fuzzy matching runs on a background thread; input is debounced by 30ms |
-| State refresh | File events are debounced by 50ms; multiple updates within one frame are merged into a single render |
-| Large lists | Row heights are fixed; selection and hover state do not trigger a re-layout of row content |
+The [watcher bridge](../crates/grove-ui/src/shell/watch.rs) refreshes the affected repository after external changes. Preserve drafts and avoid reloading history for ordinary working-tree edits. A watcher warning must leave manual refresh usable.
+
+When changing this baseline, check the following in a disposable repository:
+
+1. Inspect History and Changes at 960 × 600 and 1280 × 820, in light and dark appearances. Check three tabs, both densities, long paths and scrollable commit messages.
+2. Select a merge and change its comparison parent. Confirm that file counts and patch content agree with Git. Filtering refs must not change HEAD.
+3. Stage only one of two hunks. Verify the index and working tree separately. Cancel a discard and confirm that nothing changed.
+4. Reject a commit with a hook, inspect Git Output, retry the same draft, then check History and the resulting tree. Verify keyboard dispatch after the last diff disappears.
+5. Hide panels, restore them with `1`–`5`, and close Settings with `⌘W` without closing the active tab. Check the log for late window events.
+
+See the [GPUI acceptance test](../crates/grove-ui/src/shell/acceptance.rs) and [M2 acceptance notes](m2-acceptance.md) for automated coverage and reproduction. Keep future workflows in the proposed sections until their actions and safeguards exist.
