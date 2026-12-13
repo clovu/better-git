@@ -28,6 +28,18 @@ impl Git2Reader {
 }
 
 impl GitReader for Git2Reader {
+    fn tracked_files(&self, repo: &RepoHandle) -> Result<Vec<String>> {
+        let index = open_repo(repo)?
+            .index()
+            .map_err(|e| git_err("open index", e))?;
+        let mut paths: Vec<_> = index
+            .iter()
+            .filter(|e| matches!(e.mode, 0o100644 | 0o100755))
+            .filter_map(|e| String::from_utf8(e.path).ok())
+            .collect();
+        paths.dedup();
+        Ok(paths)
+    }
     fn compare(
         &self,
         repo: &RepoHandle,

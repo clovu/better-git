@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 gpui_kit::actions!(
     grove,
     [
+        QuickOpen,
         ShowCommandPalette,
         ShowShortcuts,
         OpenSettings,
@@ -317,6 +318,7 @@ pub fn bind_default_keys(cx: &mut App) {
 
 fn default_bindings() -> impl IntoIterator<Item = KeyBinding> {
     [
+        KeyBinding::new("cmd-p", QuickOpen, None),
         KeyBinding::new("cmd-shift-p", ShowCommandPalette, None),
         KeyBinding::new(":", ShowCommandPalette, Some("GroveShell && !Input")),
         KeyBinding::new("?", ShowShortcuts, Some("GroveShell && !Input")),

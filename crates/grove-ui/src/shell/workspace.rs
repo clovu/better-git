@@ -310,6 +310,10 @@ impl GroveShell {
                 );
             right = right
                 .child(
+                    icon_button("quick-open", IconName::Search, "Quick Open  ⌘P")
+                        .on_click(cx.listener(|shell, _, w, cx| shell.quick_open(w, cx))),
+                )
+                .child(
                     button("open-sync")
                         .label("Sync")
                         .on_click(cx.listener(|shell, _, w, cx| shell.open_sync(w, cx))),

@@ -9,6 +9,7 @@ pub mod graph_canvas;
 pub mod inspector;
 mod integration;
 mod partial;
+mod quick_open;
 mod ref_tree;
 mod resolution;
 mod revisions;
@@ -1128,6 +1129,15 @@ impl GroveShell {
             return;
         };
         let dir = sess.read(cx).handle.workdir.clone();
+        self.launch_external(dir, terminal, w, cx);
+    }
+    fn launch_external(
+        &self,
+        dir: PathBuf,
+        terminal: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let git = &AppState::global(cx).prefs.git;
         let tool = if terminal {
             git.terminal.clone()
@@ -1144,14 +1154,11 @@ impl GroveShell {
                         .arg(dir)
                         .status();
                     #[cfg(not(target_os = "macos"))]
-                    let result = Command::new(if terminal {
-                        "x-terminal-emulator"
+                    let result = if terminal {
+                        Command::new("x-terminal-emulator").current_dir(dir).spawn()
                     } else {
-                        "code"
-                    })
-                    .current_dir(dir)
-                    .spawn()
-                    .map(|_| ());
+                        Command::new("code").arg(dir).spawn()
+                    };
                     #[cfg(target_os = "macos")]
                     let success = result.is_ok_and(|s| s.success());
                     #[cfg(not(target_os = "macos"))]
@@ -1988,6 +1995,9 @@ impl Render for GroveShell {
                     this.open_repository_path(first.clone(), window, cx);
                 }
             }))
+            .on_action(
+                cx.listener(|shell, _: &crate::keymap::QuickOpen, w, cx| shell.quick_open(w, cx)),
+            )
             .on_action(cx.listener(|_, _: &ShowCommandPalette, window, cx| {
                 open_command_palette(window, cx);
             }))

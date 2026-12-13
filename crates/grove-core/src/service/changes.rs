@@ -22,6 +22,9 @@ impl ChangesService {
         Self { reader, writer }
     }
 
+    pub fn tracked_files(&self, repo: &RepoHandle) -> Result<Vec<String>> {
+        self.reader.tracked_files(repo)
+    }
     pub fn refs(&self, repo: &RepoHandle) -> Result<Vec<crate::model::Ref>> {
         self.reader.refs(repo)
     }
