@@ -1,0 +1,49 @@
+use crate::model::CommitId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResetMode {
+    Soft,
+    Mixed,
+    Hard,
+    Keep,
+}
+impl ResetMode {
+    pub fn flag(self) -> &'static str {
+        match self {
+            Self::Soft => "--soft",
+            Self::Mixed => "--mixed",
+            Self::Hard => "--hard",
+            Self::Keep => "--keep",
+        }
+    }
+    pub fn impact(self) -> &'static str {
+        match self {
+            Self::Soft => "Move HEAD only. Keep the index and working files.",
+            Self::Mixed => "Replace the index. Keep working files.",
+            Self::Hard => "Replace the index and working files. Requires a clean worktree.",
+            Self::Keep => "Update working files unless local changes would be lost.",
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevisionAction {
+    Pick,
+    Revert,
+    Detach,
+    Branch(String),
+    Reset(ResetMode),
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevisionRequest {
+    pub head: CommitId,
+    pub branch: Option<String>,
+    /// Execution order, not selection order.
+    pub ids: Vec<CommitId>,
+    pub action: RevisionAction,
+}
+#[derive(Debug, Default)]
+pub struct Comparison {
+    pub ahead: Vec<String>,
+    pub behind: Vec<String>,
+    pub files: Vec<String>,
+}

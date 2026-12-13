@@ -28,6 +28,14 @@ impl Git2Reader {
 }
 
 impl GitReader for Git2Reader {
+    fn compare(
+        &self,
+        repo: &RepoHandle,
+        a: CommitId,
+        b: CommitId,
+    ) -> Result<grove_core::op::history::Comparison> {
+        crate::history::compare(repo, a, b)
+    }
     fn conflict(
         &self,
         repo: &RepoHandle,
@@ -949,7 +957,7 @@ fn oid_to_commit_id(oid: Oid) -> Result<CommitId> {
     CommitId::from_bytes(oid.as_bytes())
 }
 
-fn commit_id_to_oid(id: &CommitId) -> Result<Oid> {
+pub(super) fn commit_id_to_oid(id: &CommitId) -> Result<Oid> {
     Oid::from_bytes(id.as_bytes()).map_err(|err| git_err("convert CommitId to git2::Oid", err))
 }
 

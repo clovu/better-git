@@ -15,7 +15,7 @@ fn invalid(message: &str) -> Error {
     }
 }
 
-fn local_name(name: &str) -> Result<&str> {
+pub(super) fn local_name(name: &str) -> Result<&str> {
     if name.starts_with('-')
         || matches!(name, "HEAD" | "@")
         || name.contains('\0')

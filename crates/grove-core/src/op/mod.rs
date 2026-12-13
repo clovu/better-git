@@ -1,6 +1,7 @@
 //! Git operations represented as values (`docs/02-architecture.md` §4.1).
 
 mod branch;
+pub mod history;
 pub mod integration;
 pub mod resolution;
 pub use branch::{BranchAction, BranchRequest};

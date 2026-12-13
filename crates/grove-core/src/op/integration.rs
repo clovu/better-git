@@ -43,6 +43,7 @@ pub enum Control {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Integration {
+    Revisions(super::history::RevisionRequest),
     Resolve(Box<super::resolution::ConflictFile>, String),
     Start {
         current: Box<Ref>,

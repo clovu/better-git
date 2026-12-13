@@ -11,6 +11,7 @@ mod integration;
 mod partial;
 mod ref_tree;
 mod resolution;
+mod revisions;
 mod sidebar;
 use sidebar::render_sidebar_panel;
 pub mod session;
@@ -354,8 +355,24 @@ fn render_main_list_panel(
     }
 
     let hide = session.filter.hide_remotes;
+    let actions = shell_weak.clone();
     let toolbar = toolbar(theme)
         .child(header_left)
+        .child(
+            button("commit-actions")
+                .ghost()
+                .label(if session.marked_commits.is_empty() {
+                    "Actions…".to_string()
+                } else {
+                    format!("Actions ({})", session.marked_commits.len())
+                })
+                .tooltip("Commit actions · ⌘-click to select multiple commits")
+                .on_click(move |_, w, cx| {
+                    if let Some(weak) = &actions {
+                        let _ = weak.update(cx, |shell, cx| shell.review_revisions(None, w, cx));
+                    }
+                }),
+        )
         .child(
             button("sidebar-toggle-fp")
                 .ghost()
@@ -445,7 +462,11 @@ fn render_main_list_panel(
                     .get(&entry.commit.id)
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
-                let is_selected = selected_ix == Some(ix);
+                let is_selected = if sess.marked_commits.is_empty() {
+                    selected_ix == Some(ix)
+                } else {
+                    sess.marked_commits.contains(&entry.commit.id)
+                };
                 rows.push(render_commit_graph_row(
                     ix,
                     entry,
@@ -557,10 +578,15 @@ fn render_commit_graph_row(
         .when(!is_selected, |row| {
             row.hover(|s| s.bg(to_hsla(theme.colors.bg_hover)))
         })
-        .on_click(move |_, window, cx| {
+        .on_click(move |ev, window, cx| {
             if let Some(weak) = &shell_weak {
                 let _ = weak.update(cx, |shell, cx| {
-                    shell.select_commit_index(ix, false, window, cx);
+                    shell.mark_commit(
+                        ix,
+                        ev.modifiers().platform || ev.modifiers().control,
+                        window,
+                        cx,
+                    );
                 });
             }
         })
@@ -1177,6 +1203,7 @@ impl GroveShell {
         }
         let changed = sess.update(cx, |s, _| {
             if s.filter.mode != mode {
+                s.marked_commits.clear();
                 s.filter.mode = mode;
                 true
             } else {

@@ -208,3 +208,78 @@ fn resolution_rejects_markers_and_external_edits() {
     );
     assert_eq!(f.git(&["diff", "--name-only", "--diff-filter=U"]), "file\n");
 }
+
+use grove_core::{
+    model::CommitId,
+    op::history::{ResetMode, RevisionAction as Action, RevisionRequest},
+};
+impl Fixture {
+    fn revisions(&self, action: Action, ids: Vec<CommitId>) -> grove_core::Result<()> {
+        let base = self.service.snapshot(&self.repo)?.base;
+        self.integrate(Integration::Revisions(RevisionRequest {
+            head: base.head.unwrap(),
+            branch: base.branch,
+            ids,
+            action,
+        }))
+    }
+}
+#[test]
+fn compare_and_reset_matrix() {
+    for mode in [
+        ResetMode::Soft,
+        ResetMode::Mixed,
+        ResetMode::Keep,
+        ResetMode::Hard,
+    ] {
+        let f = Fixture::diverged(true);
+        let head = f.branch_ref("main").target;
+        let target = f.branch_ref("topic").target;
+        let diff = Git2Reader.compare(&f.repo, head, target).unwrap();
+        assert!(diff.ahead[0].contains("current"));
+        assert!(diff.behind[0].contains("incoming"));
+        assert_eq!(diff.files.len(), 1);
+        if mode == ResetMode::Hard {
+            f.write("file", "dirty");
+            assert!(f.revisions(Action::Reset(mode), vec![target]).is_err());
+            f.write("file", "current\n");
+        }
+        f.revisions(Action::Reset(mode), vec![target]).unwrap();
+        assert_eq!(f.branch_ref("main").target, target);
+        assert_eq!(
+            f.git(&["show", ":file"]),
+            if mode == ResetMode::Soft {
+                "current\n"
+            } else {
+                "incoming\n"
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.repo.workdir.join("file")).unwrap(),
+            if matches!(mode, ResetMode::Keep | ResetMode::Hard) {
+                "incoming\n"
+            } else {
+                "current\n"
+            }
+        );
+    }
+}
+#[test]
+fn ordered_replay_detach_and_recover() {
+    let f = Fixture::diverged(false);
+    let a = f.branch_ref("topic").target;
+    f.git(&["switch", "topic"]);
+    f.write("file", "second\n");
+    f.git(&["commit", "-qam", "second"]);
+    let b = f.branch_ref("topic").target;
+    f.git(&["switch", "main"]);
+    f.revisions(Action::Pick, vec![a, b]).unwrap();
+    assert_eq!(f.git(&["show", "HEAD:file"]), "second\n");
+    f.revisions(Action::Revert, vec![b, a]).unwrap();
+    assert_eq!(f.git(&["show", "HEAD:file"]), "base");
+    f.revisions(Action::Detach, vec![a]).unwrap();
+    assert!(f.git(&["branch", "--show-current"]).is_empty());
+    f.revisions(Action::Branch("recovered".into()), vec![a])
+        .unwrap();
+    assert!(f.branch_ref("recovered").is_head);
+}

@@ -38,6 +38,14 @@ impl HistoryService {
         Self { reader, cache }
     }
 
+    pub fn compare(
+        &self,
+        repo: &RepoHandle,
+        a: CommitId,
+        b: CommitId,
+    ) -> Result<crate::op::history::Comparison> {
+        self.reader.compare(repo, a, b)
+    }
     /// Read live refs and `HEAD`, compute the filter fingerprint, update `ref_cache`,
     /// and load up to `initial_limit` cached rows from `graph_snapshot` + `commit_cache`
     /// if a snapshot exists.

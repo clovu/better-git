@@ -9,6 +9,7 @@ use std::sync::mpsc;
 
 fn prompt(request: &Integration) -> Option<(String, String, &'static str)> {
     match request {
+        Integration::Revisions(req) => Some(super::revisions::confirm(req)),
         Integration::Resolve(..) => None,
         Integration::Start {
             current,
@@ -184,6 +185,7 @@ impl GroveShell {
                 if let Some((result, progress, rx)) = outcome {
                     let conflicted = progress.as_ref().is_some_and(|p| !p.conflicts.is_empty());
                     session.update(cx, |s, _| {
+                        s.marked_commits.clear();
                         s.progress = progress;
                         for event in rx.try_iter() {
                             if let RepoEvent::CommandExecuted(record) = event {

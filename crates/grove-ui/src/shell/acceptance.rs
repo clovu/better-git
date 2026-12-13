@@ -819,3 +819,68 @@ fn integration_window(cx: &mut TestAppContext) {
         3
     );
 }
+
+#[gpui_kit::test]
+fn revision_actions_window(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    for n in 0..3 {
+        fs::write(repo.join("file"), n.to_string()).unwrap();
+        git(&["add", "file"]);
+        git(&["commit", "-qm", &format!("step {n}")]);
+    }
+    let before = git(&["rev-parse", "HEAD"]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let select = |cx: &mut TestAppContext, ix: usize, platform: bool| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click_with_modifiers(
+                ("commit-row", ix),
+                gpui_kit::Modifiers {
+                    platform,
+                    ..Default::default()
+                },
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    select(cx, 2, false);
+    click(cx, "commit-actions");
+    click(cx, "reset-hard");
+    assert!(cx.pending_prompt().unwrap().0.contains("Reset"));
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    select(cx, 0, false);
+    select(cx, 1, true);
+    click(cx, "commit-actions");
+    click(cx, "pick");
+    assert!(cx.pending_prompt().unwrap().0.contains("Cherry-pick"));
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(git(&["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&["show", "HEAD:file"]), "2");
+    click(cx, "commit-actions");
+    click(cx, "revert");
+    cx.simulate_prompt_answer("Revert");
+    cx.run_until_parked();
+    assert_eq!(git(&["show", "HEAD:file"]), "0");
+}

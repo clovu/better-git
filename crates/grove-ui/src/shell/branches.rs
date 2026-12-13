@@ -151,6 +151,19 @@ impl Actions {
             && let Some(current) = current
         {
             use grove_core::op::integration::{Integration, Strategy};
+            let actions = self.clone();
+            panel = panel.child(
+                button("branch-compare")
+                    .label(format!("Compare with {}…", current.short_name))
+                    .on_click(move |_, w, cx| {
+                        let _ = actions.shell.update(cx, |shell, cx| {
+                            if shell.active_session().as_ref() == Some(&actions.session) {
+                                w.close_dialog(cx);
+                                shell.review_revisions(Some(actions.source.clone()), w, cx);
+                            }
+                        });
+                    }),
+            );
             let mut buttons = h_flex().gap(px(6.));
             for (id, label, strategy) in [
                 ("merge-ff", "FF only", Strategy::FastForward),
