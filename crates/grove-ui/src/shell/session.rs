@@ -47,10 +47,15 @@ pub(super) enum SidebarRow {
     Current,
     Header(RefSection, usize),
     Empty,
-    Ref {
+    Folder {
         section: RefSection,
         index: usize,
-        ordinal: usize,
+        end: usize,
+        collapsed: bool,
+    },
+    Ref {
+        index: usize,
+        nested: bool,
     },
 }
 
@@ -77,6 +82,7 @@ pub struct RepoTabSession {
     pub refs: Vec<Ref>,
     pub remote_host: grove_core::model::RemoteHost,
     pub refs_by_oid: HashMap<CommitId, Vec<Ref>>,
+    pub(super) folders: super::ref_tree::FolderState,
     pub collapsed_sections: HashSet<RefSection>,
     pub filter: GraphFilter,
     pub ref_filter_query: String,
@@ -276,6 +282,7 @@ impl RepoTabSession {
             refs: Vec::new(),
             remote_host: Default::default(),
             refs_by_oid: HashMap::new(),
+            folders: Default::default(),
             collapsed_sections: HashSet::new(),
             filter: GraphFilter {
                 mode: initial_mode,
@@ -389,14 +396,21 @@ impl RepoTabSession {
             if indices.is_empty() && !self.ref_filter_query.is_empty() {
                 self.sidebar_rows.push(SidebarRow::Empty);
             }
-            for (ordinal, index) in indices.into_iter().enumerate() {
-                self.sidebar_nav.push(self.sidebar_rows.len());
-                self.sidebar_rows.push(SidebarRow::Ref {
-                    section,
-                    index,
-                    ordinal,
-                });
+            let start = self.sidebar_rows.len();
+            if section == RefSection::Tags || matched_indices.is_some() {
+                self.sidebar_rows
+                    .extend(indices.into_iter().map(|index| SidebarRow::Ref {
+                        index,
+                        nested: false,
+                    }));
+            } else {
+                self.folders
+                    .append(section, &self.refs, indices, &mut self.sidebar_rows);
             }
+            self.sidebar_nav.extend(
+                (start..self.sidebar_rows.len())
+                    .filter(|&i| matches!(self.sidebar_rows[i], SidebarRow::Ref { .. })),
+            );
         }
         self.sidebar_cursor_ix = self.sidebar_cursor_ix.min(self.sidebar_nav.len() - 1);
     }

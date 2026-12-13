@@ -565,3 +565,168 @@ fn changes_window(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn branch_tree_window(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["commit", "--allow-empty", "-qm", "base"]);
+    let head = git(&["symbolic-ref", "HEAD"]);
+    git(&["branch", "origin/ui/tree"]);
+    git(&["branch", "origin/ui/colors"]);
+    git(&["remote", "add", "origin", "."]);
+    git(&["update-ref", "refs/remotes/origin/tree", "HEAD"]);
+    git(&["branch", "-u", "origin/tree", "origin/ui/tree"]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let mut shell = None;
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        shell = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let session = cx.read(|cx| shell.unwrap().read(cx).active_session().unwrap());
+    let filter = cx.read(|cx| session.read(cx).ref_filter_input.clone());
+    let step = |cx: &mut TestAppContext, count, action: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            assert_eq!(
+                session.read(cx).sidebar_nav.len(),
+                count,
+                "{action}: {:?}",
+                session.read(cx).ref_filter_query
+            );
+            match action {
+                "search" => {
+                    filter.read(cx).focus_handle(cx).focus(w, cx);
+                    w.render_frame(cx);
+                    w.input("colors", cx);
+                }
+                "clear" => {
+                    filter.read(cx).focus_handle(cx).focus(w, cx);
+                    w.render_frame(cx);
+                    for _ in 0..6 {
+                        w.press("backspace", cx);
+                    }
+                }
+                id => w.click(id, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    step(cx, 6, "ref-folder-local-origin");
+    step(cx, 4, "ref-refs/remotes/origin/tree");
+    step(cx, 4, "search");
+    step(cx, 3, "ref-refs/heads/origin/ui/colors");
+    step(cx, 3, "clear");
+    step(cx, 4, "ref-folder-local-origin");
+    step(cx, 6, "ref-folder-local-origin/ui");
+    cx.read(|cx| {
+        let s = session.read(cx);
+        assert_eq!(s.sidebar_nav.len(), 4);
+        assert_eq!(
+            s.filter.mode,
+            GraphScopeMode::Ref("refs/heads/origin/ui/colors".into())
+        );
+        assert!(
+            s.refs
+                .iter()
+                .any(|r| r.upstream.as_deref() == Some("origin/tree"))
+        );
+    });
+    assert_eq!(git(&["symbolic-ref", "HEAD"]), head);
+}
+
+#[gpui_kit::test]
+fn branch_actions_window(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(&["commit", "--allow-empty", "-qm", "base"]);
+    git(&["remote", "add", "origin", "."]);
+    git(&["update-ref", "refs/remotes/origin/remote-topic", "HEAD"]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let mut shell = None;
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        shell = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let session = cx.read(|cx| shell.unwrap().read(cx).active_session().unwrap());
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let action = |cx: &mut TestAppContext, source, name: &str, id| {
+        click(cx, source);
+        if !name.is_empty() {
+            cx.update_window(window.into(), |_, w, cx| {
+                w.render_frame(cx);
+                w.input(name, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        click(cx, id);
+    };
+    let main = "branch-actions-refs/heads/main";
+    let topic = "branch-actions-refs/heads/topic";
+    let renamed = "branch-actions-refs/heads/renamed";
+    action(cx, main, "topic", "branch-create");
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "main");
+    assert_eq!(git(&["branch", "--list", "topic"]).trim(), "topic");
+    click(cx, "ref-refs/heads/topic");
+    action(cx, topic, "renamed", "branch-rename");
+    cx.read(|cx| {
+        assert_eq!(
+            session.read(cx).filter.mode,
+            GraphScopeMode::Ref("refs/heads/renamed".into())
+        )
+    });
+    action(cx, renamed, "", "branch-switch");
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "renamed");
+    action(cx, main, "", "branch-switch");
+    for answer in ["Cancel", "Delete branch"] {
+        action(cx, renamed, "", "branch-delete");
+        assert!(cx.pending_prompt().unwrap().0.contains("renamed"));
+        cx.simulate_prompt_answer(answer);
+        cx.run_until_parked();
+        assert_eq!(
+            git(&["branch", "--list", "renamed"]).is_empty(),
+            answer != "Cancel"
+        );
+    }
+    action(cx, main, "main", "branch-create");
+    assert!(cx.pending_prompt().unwrap().0.contains("main"));
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    cx.read(|cx| {
+        assert_ne!(
+            session.read(cx).git_output.back().unwrap().exit_code,
+            Some(0)
+        )
+    });
+    action(
+        cx,
+        "branch-actions-refs/remotes/origin/remote-topic",
+        "",
+        "branch-track",
+    );
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "remote-topic");
+    assert_eq!(
+        git(&["rev-parse", "--abbrev-ref", "@{u}"]).trim(),
+        "origin/remote-topic"
+    );
+}

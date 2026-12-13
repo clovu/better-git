@@ -1,5 +1,8 @@
 //! Git operations represented as values (`docs/02-architecture.md` §4.1).
 
+mod branch;
+pub use branch::{BranchAction, BranchRequest};
+
 use crate::model::{Change, CommitBase, DiffScopePreference, UndoTarget, WorktreeStamp};
 
 /// One-based source coordinates, not visual row indices in a split/unified view.
@@ -83,6 +86,7 @@ impl CommitRequest {
 /// logging, dry-run argument testing, and future undo tracking.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
+    Branch(BranchRequest),
     /// Stage a worktree row or unstage an index row, never a conflict.
     ToggleStage(Vec<Change>),
     DiscardFiles(CommitBase, Vec<(Change, WorktreeStamp)>),

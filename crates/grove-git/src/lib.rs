@@ -3,6 +3,7 @@
 //! Provides host `git` version detection (`NFR-REL-03`), repository discovery,
 //! and structured read-only queries (`Git2Reader`) backed by `git2`.
 
+mod branch;
 mod discard;
 mod partial;
 pub mod reader;

@@ -8,7 +8,7 @@ use crate::model::{
     DiffTarget, RepoHandle, UndoTarget, WhitespaceMode,
 };
 use crate::model::{CommitBase, WorktreeStamp};
-use crate::op::{CommitRequest, DiscardRequest, Operation, StageSelection};
+use crate::op::{BranchRequest, CommitRequest, DiscardRequest, Operation, StageSelection};
 use crate::port::{GitReader, GitWriter};
 
 #[derive(Clone)]
@@ -20,6 +20,15 @@ pub struct ChangesService {
 impl ChangesService {
     pub fn new(reader: Arc<dyn GitReader>, writer: Arc<dyn GitWriter>) -> Self {
         Self { reader, writer }
+    }
+
+    pub fn branch(
+        &self,
+        repo: &RepoHandle,
+        request: BranchRequest,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer.execute(repo, &Operation::Branch(request), sink)
     }
 
     pub fn status(&self, repo: &RepoHandle) -> Result<Vec<Change>> {

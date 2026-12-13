@@ -43,6 +43,7 @@ impl GitWriter for CliWriter {
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut args = vec!["--literal-pathspecs"];
         match op {
+            Operation::Branch(request) => return crate::branch::execute(repo, request, sink),
             Operation::ToggleStage(files) => {
                 let staged = files
                     .first()

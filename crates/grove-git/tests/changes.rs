@@ -1234,3 +1234,6 @@ fn batch_rechecks_after_index_lock_contention() {
     });
     assert!(f.git(&["ls-files"]).is_empty());
 }
+
+#[path = "changes/branches.rs"]
+mod branches;
