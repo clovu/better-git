@@ -267,6 +267,7 @@ pub(super) fn render(
     pane = pane.child(tools).children(rewrite_hint);
     let label = i18n.t(action_key(mode));
     let reason = blocked(state, cx);
+    let push_owner = shell.clone();
     pane = pane
         .child(Input::new(&draft.summary).disabled(state.writing))
         .child(
@@ -309,6 +310,18 @@ pub(super) fn render(
                 .disabled(reason.is_some())
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(SubmitCommit), cx)),
         );
+    if mode == CommitMode::New {
+        pane = pane.child(
+            button("submit-and-push")
+                .label("Commit & Push…")
+                .disabled(reason.is_some())
+                .on_click(move |_, w, cx| {
+                    if let Some(owner) = &push_owner {
+                        let _ = owner.update(cx, |shell, cx| shell.submit_with_review(true, w, cx));
+                    }
+                }),
+        );
+    }
     if let Some(error) = &composer.error {
         pane = pane.child(
             caption()
@@ -364,7 +377,7 @@ pub(super) enum Write {
     ),
     Ignore(Option<String>, String),
     Partial(StageSelection),
-    Commit(CommitRequest),
+    Commit(CommitRequest, bool),
     Discard(Box<DiscardRequest>),
     Undo(UndoTarget),
 }
@@ -441,6 +454,9 @@ impl GroveShell {
     }
 
     pub(super) fn submit_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.submit_with_review(false, window, cx);
+    }
+    fn submit_with_review(&mut self, push: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.shared.workspace_mode.get() != WorkspaceMode::Changes {
             return;
         }
@@ -462,7 +478,7 @@ impl GroveShell {
             description: draft.body.read(cx).value().to_string(),
             sign_off: draft.sign_off,
         };
-        self.write_changes(session, Write::Commit(request), window, cx);
+        self.write_changes(session, Write::Commit(request, push), window, cx);
     }
 
     pub(super) fn undo_last_commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -593,7 +609,7 @@ impl GroveShell {
                 );
                 Some((title, detail, action))
             }
-            Write::Commit(req) if req.mode != CommitMode::New => {
+            Write::Commit(req, _) if req.mode != CommitMode::New => {
                 let action = i18n.t(action_key(req.mode));
                 let id = req.base.head.map(|id| id.short_hex()).unwrap_or_default();
                 let scope = if req.mode == CommitMode::Reword {
@@ -623,7 +639,8 @@ impl GroveShell {
             )
         });
         let target = session.downgrade();
-        let committing = matches!(op, Write::Commit(_));
+        let committing = matches!(op, Write::Commit(..));
+        let push = matches!(op, Write::Commit(_, true));
         let undoing = matches!(op, Write::Undo(_));
         let unsaved = match &op {
             Write::Ignore(_, text) => Some(text.clone()),
@@ -655,7 +672,7 @@ impl GroveShell {
                         Write::Partial(req) => service.stage_selection(&repo, req, &tx),
                         Write::Discard(req) => service.discard(&repo, *req, &tx),
                         Write::Undo(target) => service.undo_commit(&repo, target, &tx),
-                        Write::Commit(request) => service.commit(&repo, request, &tx),
+                        Write::Commit(request, _) => service.commit(&repo, request, &tx),
                     };
                     (result, rx.try_iter().collect::<Vec<_>>())
                 })
@@ -723,6 +740,9 @@ impl GroveShell {
                     }
                     if (committing || undoing) && result.is_ok() {
                         shell.start_history_load(target.clone(), window, cx);
+                    }
+                    if push && result.is_ok() && shell.active_session().as_ref() == Some(&target) {
+                        shell.open_sync(window, cx);
                     }
                     shell.refresh_changes(target.clone(), window, cx);
                     shell.flush_refresh(&target, window, cx);

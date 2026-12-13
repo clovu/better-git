@@ -899,7 +899,7 @@ fn sync_window(cx: &mut TestAppContext) {
     let bridge = Arc::new(Bridge::default());
     let (tx, _rx) = std::sync::mpsc::channel();
     bridge.1.set(tx).unwrap();
-    init_app(cx, dir.path(), bridge, Some(repo));
+    init_app(cx, dir.path(), bridge, Some(repo.clone()));
     let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
         let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
         Root::new(view, w, cx)
@@ -927,4 +927,31 @@ fn sync_window(cx: &mut TestAppContext) {
     click(cx, "open-sync");
     click(cx, "fetch-prune-all");
     assert!(cx.pending_prompt().is_none());
+    let remote_tip = git(&["rev-parse", "@{u}"]);
+    fs::write(repo.join("to-publish"), "local work").unwrap();
+    git(&["add", "to-publish"]);
+    git(&[
+        "remote",
+        "set-url",
+        "--push",
+        "origin",
+        dir.path().join("missing.git").to_str().unwrap(),
+    ]);
+    click(cx, "sidebar-ws-changes");
+    cx.dispatch_action(window.into(), FocusComposer);
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| w.input("keep local", cx))
+        .unwrap();
+    cx.run_until_parked();
+    click(cx, "submit-and-push");
+    assert_eq!(git(&["log", "-1", "--format=%s"]).trim(), "keep local");
+    click(cx, "push");
+    cx.simulate_prompt_answer("Proceed");
+    cx.run_until_parked();
+    assert!(cx.pending_prompt().unwrap().0.contains("failed"));
+    cx.simulate_prompt_answer("OK");
+    cx.run_until_parked();
+    assert_eq!(git(&["rev-parse", "@{u}"]), remote_tip);
+    assert_eq!(git(&["show", "HEAD:to-publish"]), "local work");
+    assert!(git(&["status", "--porcelain"]).is_empty());
 }

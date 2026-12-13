@@ -1930,7 +1930,11 @@ impl Render for GroveShell {
             let weak_open = cx.weak_entity();
             let weak_pin = cx.weak_entity();
             let weak_rm = cx.weak_entity();
+            let setup = cx.weak_entity();
             let callbacks = WelcomeCallbacks {
+                on_setup: Rc::new(move |clone, w, cx| {
+                    let _ = setup.update(cx, |shell, cx| shell.setup_repo(clone, w, cx));
+                }),
                 on_open_path: Rc::new(move |path, window, cx| {
                     let _ = weak_open.update(cx, |shell, cx| {
                         shell.open_repository_path(path, window, cx);

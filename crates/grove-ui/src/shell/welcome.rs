@@ -23,7 +23,9 @@ pub type OpenPathCallback = Rc<dyn Fn(PathBuf, &mut Window, &mut App)>;
 pub type TogglePinCallback = Rc<dyn Fn(i64, bool, &mut Window, &mut App)>;
 pub type RemoveRecentCallback = Rc<dyn Fn(i64, &mut Window, &mut App)>;
 
+pub type SetupCallback = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 pub struct WelcomeCallbacks {
+    pub on_setup: SetupCallback,
     pub on_open_path: OpenPathCallback,
     pub on_toggle_pin: TogglePinCallback,
     pub on_remove_recent: RemoveRecentCallback,
@@ -50,6 +52,8 @@ pub fn render_welcome_screen(
             window.dispatch_action(Box::new(OpenRepository), cx);
         });
 
+    let clone = callbacks.on_setup.clone();
+    let init = callbacks.on_setup.clone();
     let mut card = v_flex()
         .w(px(640.))
         .max_h(gpui_kit::relative(1.))
@@ -71,9 +75,20 @@ pub fn render_welcome_screen(
                         .child(i18n.t("welcome.subtitle").to_owned()),
                 )
                 .child(
-                    div()
+                    h_flex()
+                        .gap(px(8.))
                         .pt(px(6.))
-                        .child(open_btn.h(px(32.)).icon(glyph(IconName::FolderOpen))),
+                        .child(open_btn.h(px(32.)).icon(glyph(IconName::FolderOpen)))
+                        .child(
+                            Button::new("welcome-clone")
+                                .label("Clone…")
+                                .on_click(move |_, w, cx| clone(true, w, cx)),
+                        )
+                        .child(
+                            Button::new("welcome-init")
+                                .label("Initialize…")
+                                .on_click(move |_, w, cx| init(false, w, cx)),
+                        ),
                 ),
         );
     if let Some(err_msg) = error_banner {
