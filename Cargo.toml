@@ -1,0 +1,65 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/grove-core",
+    "crates/grove-git",
+    "crates/grove-store",
+    "crates/grove-theme",
+    "crates/grove-ui",
+    "crates/grove-app",
+    "xtask",
+]
+default-members = [
+    "crates/grove-core",
+    "crates/grove-git",
+    "crates/grove-store",
+    "crates/grove-theme",
+    "crates/grove-ui",
+    "crates/grove-app",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Clover You"]
+repository = "https://github.com/clovu/grove"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+
+[workspace.dependencies]
+# Internal crates
+grove-core = { path = "crates/grove-core" }
+grove-git = { path = "crates/grove-git" }
+grove-store = { path = "crates/grove-store" }
+grove-theme = { path = "crates/grove-theme" }
+grove-ui = { path = "crates/grove-ui" }
+
+# UI (single GPUI facade across the workspace)
+gpui-kit = { version = "=0.13.0" }
+
+# Git (SQLite crates rusqlite 0.43 + sqlx 0.9.1 and notify 9.0 verified compatible; enabled in M1/M2)
+git2 = { version = "0.21.0", default-features = false }
+
+# Utilities
+anyhow = "1.0.105"
+directories = "6.0.0"
+nucleo = "0.5.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+toml = "1.2.3"
+toml_edit = "0.25.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+# Dev / test
+tempfile = "3.27.0"

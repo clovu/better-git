@@ -1,0 +1,24 @@
+[package]
+name = "grove-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Storage adapter for Grove: standard directories, comment-preserving preferences, and SQLite state/caches."
+
+[lints]
+workspace = true
+
+[dependencies]
+directories.workspace = true
+grove-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+toml_edit.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

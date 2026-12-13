@@ -1,0 +1,19 @@
+[package]
+name = "grove-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Git adapter for Grove: git2 structured reads, serialized git CLI writes, and filesystem watching."
+
+[lints]
+workspace = true
+
+[dependencies]
+git2.workspace = true
+grove-core.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

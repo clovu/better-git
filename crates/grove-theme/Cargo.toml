@@ -1,0 +1,16 @@
+[package]
+name = "grove-theme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "UI-independent theme tokens, JSON loading, and WCAG contrast verification for Grove."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
