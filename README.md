@@ -2,7 +2,7 @@
 
 A keyboard-first, professional Git client for heavy Git users. Built with Rust and gpui, MIT licensed.
 
-> **Status: M2.** Grove can browse history, preview diffs, stage or unstage files, hunks and selected lines, and commit staged changes. Discard and Undo Last Commit are available. Open repositories now refresh automatically after external edits and Git operations.
+> **Status: M3 — local acceptance passed.** Private repository authentication and Keychain reuse still need a live check. See [M3 acceptance](docs/m3-acceptance.md) for test coverage and limitations.
 
 **History** places the commit graph beside the inspector, with the diff below both. Select a reference to filter history without checking out a branch. **Changes** keeps files and the commit composer together on the left, with a full-height preview on the right. Drag a separator to resize a pane. The branch sidebar starts collapsed in Changes and in narrow History windows.
 
@@ -23,7 +23,7 @@ For partial staging, press `Enter` from the file list to focus the diff. Choose 
 
 ### Settings and repository tools
 
-Use the File menu or `⌘⇧P` for **Open in Terminal**, **Open in Editor**, **Reveal in Finder** and **Copy Repository Path**. `⌘,` opens Appearance, Git, Diff, Key Bindings and Advanced settings. The macOS application names can also be edited as `git.terminal` and `git.editor` in `settings.toml`. Remote operations are scheduled for M3.
+Use the File menu or `⌘⇧P` for **Open in Terminal**, **Open in Editor**, **Reveal in Finder** and **Copy Repository Path**. `⌘,` opens Appearance, Git, Diff, Key Bindings and Advanced settings. The macOS application names can also be edited as `git.terminal` and `git.editor` in `settings.toml`.
 
 **Settings → Git → GitHub avatars in History** is off by default. When enabled for GitHub repositories or repositories without a remote, Grove looks up visible authors, co-authors and committers using their commit email or GitHub noreply ID. The list and inspector share an in-memory cache, including failed lookups, until Grove quits.
 
@@ -37,6 +37,14 @@ Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Applicatio
   ]
 }
 ```
+
+### Branches, merge and sync
+
+- Welcome offers **Initialize** and **Clone**, including recursive submodules. Use `⌘P` to find branches, tags or tracked files. Choosing a ref changes the history filter, not the checkout.
+- Use the branch **…** menu to switch, track, compare, merge or rebase. Use **Actions…** in History for reset, detached checkout, branch creation, cherry-pick and revert. `⌘`-click selects multiple commits.
+- In Changes, **Resolve…** opens read-only sides and an editable center. Inspect the base, navigate with `F7` / `⇧F7`, choose a side or combine in either order, then **Apply and mark resolved**. Continue the operation when all conflicts are staged. During a rebase the target branch is on the left.
+- **Sync** manages remotes, fetch, pull, branch and tag pushes. Push fetches first. Force pushes use the explicit remote tip from review, not the value after that fetch. **Commit & Push** commits locally first, then opens the push review. Cancelling or failing the push does not undo the commit.
+- Settings → Git controls fetch on open, pruning and preferred pull strategy. Git's configured credential helper and SSH agent handle authentication. Never embed passwords or tokens in URLs.
 
 ### Live refresh
 
