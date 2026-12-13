@@ -147,6 +147,41 @@ impl Actions {
                 ));
             }
         }
+        if !self.source.is_head
+            && let Some(current) = current
+        {
+            use grove_core::op::integration::{Integration, Strategy};
+            let mut buttons = h_flex().gap(px(6.));
+            for (id, label, strategy) in [
+                ("merge-ff", "FF only", Strategy::FastForward),
+                ("merge-commit", "Merge…", Strategy::MergeCommit),
+                ("merge-squash", "Squash…", Strategy::Squash),
+                ("branch-rebase", "Rebase…", Strategy::Rebase),
+            ] {
+                let actions = self.clone();
+                let current = current.clone();
+                buttons = buttons.child(button(id).label(label).on_click(move |_, w, cx| {
+                    let _ = actions.shell.update(cx, |shell, cx| {
+                        if shell.active_session().as_ref() != Some(&actions.session) {
+                            return;
+                        }
+                        w.close_dialog(cx);
+                        shell.integrate(
+                            Integration::Start {
+                                current: Box::new(current.clone()),
+                                incoming: Box::new(actions.source.clone()),
+                                strategy,
+                            },
+                            w,
+                            cx,
+                        );
+                    });
+                }));
+            }
+            panel = panel
+                .child(format!("Current branch · {}", current.short_name))
+                .child(buttons);
+        }
         if !self.source.is_head {
             panel = panel.child(i18n.t("branch.keep").to_owned());
         }

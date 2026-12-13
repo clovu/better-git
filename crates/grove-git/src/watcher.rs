@@ -170,22 +170,21 @@ impl Pending {
             }
             match private.and_then(Path::to_str) {
                 Some("HEAD") => self.head = true,
-                Some(
-                    "index"
-                    | "MERGE_HEAD"
-                    | "REVERT_HEAD"
-                    | "CHERRY_PICK_HEAD"
-                    | "BISECT_LOG"
-                    | "config.worktree"
-                    | "info/sparse-checkout",
-                ) => self.index = true,
+                Some("MERGE_HEAD" | "REVERT_HEAD" | "CHERRY_PICK_HEAD" | "REBASE_HEAD") => {
+                    self.head = true;
+                    self.index = true;
+                }
+                Some("index" | "BISECT_LOG" | "config.worktree" | "info/sparse-checkout") => {
+                    self.index = true
+                }
                 _ if private.is_some_and(|p| {
                     ["rebase-merge", "rebase-apply", "sequencer"]
                         .iter()
                         .any(|d| p.starts_with(d))
                 }) =>
                 {
-                    self.index = true
+                    self.head = true;
+                    self.index = true;
                 }
                 _ if common.is_some_and(|p| {
                     p.starts_with("refs")

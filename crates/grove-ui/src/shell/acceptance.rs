@@ -730,3 +730,62 @@ fn branch_actions_window(cx: &mut TestAppContext) {
         "origin/remote-topic"
     );
 }
+
+#[gpui_kit::test]
+fn integration_window(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    let file = repo.join("sample");
+    fs::write(&file, "base\n").unwrap();
+    git(&["add", "sample"]);
+    git(&["commit", "-qm", "base"]);
+    git(&["switch", "-c", "topic"]);
+    fs::write(&file, "incoming\n").unwrap();
+    git(&["commit", "-qam", "topic"]);
+    git(&["switch", "main"]);
+    fs::write(&file, "current\n").unwrap();
+    git(&["commit", "-qam", "main"]);
+    let before = git(&["rev-parse", "HEAD"]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let mut shell = None;
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        shell = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let session = cx.read(|cx| shell.unwrap().read(cx).active_session().unwrap());
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    for (id, label) in [("merge-commit", "Merge"), ("branch-rebase", "Rebase")] {
+        click(cx, "branch-actions-refs/heads/topic");
+        click(cx, id);
+        cx.simulate_prompt_answer(label);
+        cx.run_until_parked();
+        for answer in ["Cancel", "Abort"] {
+            cx.read(|cx| {
+                assert_eq!(
+                    session.read(cx).progress.as_ref().unwrap().conflicts,
+                    ["sample"]
+                )
+            });
+            click(cx, "op-abort");
+            cx.simulate_prompt_answer(answer);
+            cx.run_until_parked();
+        }
+        cx.read(|cx| assert!(session.read(cx).progress.is_none()));
+        assert_eq!(git(&["rev-parse", "HEAD"]), before);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "current\n");
+        click(cx, "sidebar-ws-history");
+    }
+}

@@ -1,6 +1,7 @@
 //! Git operations represented as values (`docs/02-architecture.md` §4.1).
 
 mod branch;
+pub mod integration;
 pub use branch::{BranchAction, BranchRequest};
 
 use crate::model::{Change, CommitBase, DiffScopePreference, UndoTarget, WorktreeStamp};
@@ -87,6 +88,7 @@ impl CommitRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
     Branch(BranchRequest),
+    Integration(integration::Integration),
     /// Stage a worktree row or unstage an index row, never a conflict.
     ToggleStage(Vec<Change>),
     DiscardFiles(CommitBase, Vec<(Change, WorktreeStamp)>),

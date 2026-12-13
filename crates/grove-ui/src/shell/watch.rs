@@ -99,6 +99,10 @@ impl GroveShell {
                                 tracing::warn!(%error, "repository watcher error");
                                 s.watch.failed = true;
                             } else {
+                                if s.progress.is_some() && matches!(event, RepoEvent::IndexChanged)
+                                {
+                                    s.watch.pending.history = true;
+                                }
                                 s.watch.pending.record(event);
                             }
                         }

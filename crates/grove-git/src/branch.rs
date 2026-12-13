@@ -26,7 +26,7 @@ fn local_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-fn verify(repo: &Repository, reviewed: &Ref, kind: RefKind) -> Result<()> {
+pub(super) fn verify(repo: &Repository, reviewed: &Ref, kind: RefKind) -> Result<()> {
     let prefix = match kind {
         RefKind::LocalBranch => "refs/heads/",
         RefKind::RemoteBranch => "refs/remotes/",

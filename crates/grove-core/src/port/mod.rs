@@ -51,6 +51,7 @@ pub trait RepoWatcher: Send + Sync {
 
 /// Read-only structured Git queries (`docs/02-architecture.md` §4.1).
 pub trait GitReader: Send + Sync {
+    fn progress(&self, repo: &RepoHandle) -> Result<Option<crate::op::integration::Progress>>;
     fn stamp(
         &self,
         repo: &RepoHandle,

@@ -5,6 +5,7 @@
 
 mod branch;
 mod discard;
+mod integration;
 mod partial;
 pub mod reader;
 mod texts;

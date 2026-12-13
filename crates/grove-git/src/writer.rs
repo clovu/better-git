@@ -43,6 +43,9 @@ impl GitWriter for CliWriter {
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         let mut args = vec!["--literal-pathspecs"];
         match op {
+            Operation::Integration(request) => {
+                return crate::integration::execute(repo, request, sink);
+            }
             Operation::Branch(request) => return crate::branch::execute(repo, request, sink),
             Operation::ToggleStage(files) => {
                 let staged = files
@@ -201,6 +204,7 @@ pub(super) fn run(
     git.current_dir(&repo.workdir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
+        .env("GIT_EDITOR", "true")
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")

@@ -15,6 +15,7 @@ use crate::service::repo::unix_millis_now;
 /// Outcome of checking live refs against `graph_snapshot` on repository open.
 #[derive(Debug, Clone)]
 pub struct InitialHistoryState {
+    pub progress: Option<crate::op::integration::Progress>,
     pub head_oid: Option<CommitId>,
     pub refs: Vec<Ref>,
     pub remote_host: RemoteHost,
@@ -78,6 +79,7 @@ impl HistoryService {
         }
 
         Ok(InitialHistoryState {
+            progress: self.reader.progress(handle)?,
             remote_host: self.reader.remote_host(handle),
             head_oid,
             refs,

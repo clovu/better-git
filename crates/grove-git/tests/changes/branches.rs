@@ -100,3 +100,96 @@ fn remote_tracking_does_not_reuse_a_local_name() {
     assert!(local.is_head);
     assert_eq!(local.upstream.as_deref(), Some("origin/team/topic"));
 }
+
+use grove_core::op::integration::{Control, Integration, Sequence, Strategy};
+impl Fixture {
+    fn diverged(conflict: bool) -> Self {
+        let f = Self::with_branch();
+        f.git(&["switch", "-c", "topic"]);
+        f.write("file", "incoming\n");
+        f.git(&["commit", "-qam", "incoming"]);
+        f.git(&["switch", "main"]);
+        if conflict {
+            f.write("file", "current\n");
+            f.git(&["commit", "-qam", "current"]);
+        }
+        f
+    }
+    fn integrate(&self, request: Integration) -> grove_core::Result<()> {
+        self.service
+            .integrate(&self.repo, request, &mpsc::channel().0)
+    }
+    fn start(&self, strategy: Strategy) -> grove_core::Result<()> {
+        self.integrate(Integration::Start {
+            current: Box::new(self.branch_ref("main")),
+            incoming: Box::new(self.branch_ref("topic")),
+            strategy,
+        })
+    }
+}
+#[test]
+fn merge_modes_have_distinct_history_and_index_effects() {
+    for strategy in [
+        Strategy::FastForward,
+        Strategy::MergeCommit,
+        Strategy::Squash,
+    ] {
+        let f = Fixture::diverged(false);
+        let before = f.git(&["rev-parse", "HEAD"]);
+        f.start(strategy).unwrap();
+        match strategy {
+            Strategy::FastForward => assert_eq!(
+                f.git(&["rev-parse", "HEAD"]),
+                f.git(&["rev-parse", "topic"])
+            ),
+            Strategy::MergeCommit => assert_eq!(
+                f.git(&["rev-list", "--parents", "-1", "HEAD"])
+                    .split_whitespace()
+                    .count(),
+                3
+            ),
+            _ => {
+                assert_eq!(before, f.git(&["rev-parse", "HEAD"]));
+                assert_eq!(f.git(&["diff", "--cached", "--name-only"]), "file\n");
+            }
+        }
+    }
+}
+#[test]
+fn conflicted_steps_recheck_progress_and_can_resume_or_abort() {
+    for (strategy, kind) in [
+        (Strategy::MergeCommit, Sequence::Merge),
+        (Strategy::Rebase, Sequence::Rebase),
+    ] {
+        for action in [Control::Abort, Control::Continue, Control::Skip] {
+            let f = Fixture::diverged(true);
+            let before = f.git(&["rev-parse", "HEAD"]);
+            assert!(f.start(Strategy::FastForward).is_err());
+            assert!(f.start(strategy).is_err());
+            let progress = || f.service.progress(&f.repo).unwrap();
+            let p = progress().unwrap();
+            assert_eq!(p.sequence, kind);
+            assert_eq!(p.conflicts, ["file"]);
+            assert!(
+                f.integrate(Integration::Control(p.clone(), Control::Continue))
+                    .is_err()
+            );
+            if action == Control::Continue {
+                f.write("file", "resolved\n");
+                f.git(&["add", "file"]);
+                assert!(f.integrate(Integration::Control(p, action)).is_err());
+            }
+            let result = f.integrate(Integration::Control(progress().unwrap(), action));
+            if action == Control::Skip && kind == Sequence::Merge {
+                assert!(result.is_err());
+                continue;
+            }
+            result.unwrap();
+            assert!(progress().is_none());
+            assert_eq!(f.git(&["branch", "--show-current"]), "main\n");
+            if action == Control::Abort {
+                assert_eq!(before, f.git(&["rev-parse", "HEAD"]));
+            }
+        }
+    }
+}

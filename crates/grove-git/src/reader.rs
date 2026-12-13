@@ -28,6 +28,9 @@ impl Git2Reader {
 }
 
 impl GitReader for Git2Reader {
+    fn progress(&self, repo: &RepoHandle) -> Result<Option<grove_core::op::integration::Progress>> {
+        crate::integration::progress(repo)
+    }
     fn stamp(&self, repo: &RepoHandle, file: &Change) -> Result<grove_core::model::WorktreeStamp> {
         crate::discard::stamp(repo, &file.path)
             .filter(|_| file.is_discardable())

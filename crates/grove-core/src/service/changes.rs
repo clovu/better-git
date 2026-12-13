@@ -22,6 +22,18 @@ impl ChangesService {
         Self { reader, writer }
     }
 
+    pub fn integrate(
+        &self,
+        repo: &RepoHandle,
+        request: crate::op::integration::Integration,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::Integration(request), sink)
+    }
+    pub fn progress(&self, repo: &RepoHandle) -> Result<Option<crate::op::integration::Progress>> {
+        self.reader.progress(repo)
+    }
     pub fn branch(
         &self,
         repo: &RepoHandle,

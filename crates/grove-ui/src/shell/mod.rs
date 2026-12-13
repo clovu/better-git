@@ -7,6 +7,7 @@ mod composer;
 pub mod diff_pane;
 pub mod graph_canvas;
 pub mod inspector;
+mod integration;
 mod partial;
 mod ref_tree;
 mod sidebar;
@@ -1245,6 +1246,7 @@ impl GroveShell {
 
             let _ = this.update_in(cx, |shell, window, cx| {
                 sess_for_task.update(cx, |s, cx| {
+                    s.progress = initial.progress;
                     s.head_oid = initial.head_oid;
                     s.refs = initial.refs;
                     s.remote_host = initial.remote_host;
@@ -2287,6 +2289,7 @@ impl Render for GroveShell {
                 this.adjust_zoom(0, true, window, cx);
             }))
             .child(title_bar)
+            .children(self.operation_bar(cx))
             .child(body)
             .child(status_bar)
     }
