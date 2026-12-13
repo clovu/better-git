@@ -28,6 +28,12 @@ pub enum Sync {
         track: bool,
     },
     Tags(String),
+    Rename {
+        remote: String,
+        branch: String,
+        new: String,
+        expected: CommitId,
+    },
     Delete {
         remote: String,
         branch: String,

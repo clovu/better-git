@@ -82,7 +82,7 @@ impl GroveShell {
         })
         .detach();
     }
-    fn run_sync(
+    pub(super) fn run_sync(
         &mut self,
         session: Entity<RepoTabSession>,
         request: Sync,

@@ -137,6 +137,52 @@ pub(super) fn execute(
             fetch(remote)?;
             git(&["push", "--progress", "--tags", "--", remote])
         }
+        Sync::Rename {
+            remote,
+            branch,
+            new,
+            expected,
+        } => {
+            local_name(branch)?;
+            local_name(new)?;
+            if new == branch {
+                return Err(invalid("Choose a different branch name."));
+            }
+            check(remote)?;
+            // An explicit source ref fails the fetch when the reviewed branch
+            // was deleted. A normal fetch could leave a stale tracking ref.
+            git(&[
+                "fetch",
+                "--atomic",
+                "--progress",
+                "--",
+                remote,
+                &format!("refs/heads/{branch}"),
+            ])?;
+            // Git treats an existing destination at the same oid as up-to-date,
+            // so also reject that case before sending the atomic ref update.
+            if repo
+                .find_reference(&format!("refs/remotes/{remote}/{new}"))
+                .is_ok()
+            {
+                return Err(invalid("The remote destination already exists."));
+            }
+            git(&[
+                "push",
+                "--atomic",
+                "--no-follow-tags",
+                "--progress",
+                &format!(
+                    "--force-with-lease=refs/heads/{branch}:{}",
+                    expected.to_hex()
+                ),
+                &format!("--force-with-lease=refs/heads/{new}:"),
+                "--",
+                remote,
+                &format!("{}:refs/heads/{new}", expected.to_hex()),
+                &format!(":refs/heads/{branch}"),
+            ])
+        }
         Sync::Delete {
             remote,
             branch,

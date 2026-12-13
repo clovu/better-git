@@ -697,7 +697,17 @@ fn branch_actions_window(cx: &mut TestAppContext) {
             GraphScopeMode::Ref("refs/heads/renamed".into())
         )
     });
+    let keep = session.read_with(cx, |s, _| s.handle.workdir.join("keep"));
+    fs::write(&keep, "unsaved").unwrap();
     action(cx, renamed, "", "branch-switch");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "main");
+    action(cx, renamed, "", "branch-switch");
+    cx.simulate_prompt_answer("Keep Changes");
+    cx.run_until_parked();
+    assert_eq!(fs::read_to_string(&keep).unwrap(), "unsaved");
+    fs::remove_file(keep).unwrap();
     assert_eq!(git(&["branch", "--show-current"]).trim(), "renamed");
     action(cx, main, "", "branch-switch");
     for answer in ["Cancel", "Delete branch"] {

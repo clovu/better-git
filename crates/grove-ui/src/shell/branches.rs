@@ -99,6 +99,34 @@ impl Actions {
             })
     }
 
+    fn rename_remote(&self, w: &mut Window, cx: &mut App) {
+        let Some((remote, branch)) = self.source.short_name.split_once('/') else {
+            return;
+        };
+        let new = self.name.read(cx).value().trim().to_owned();
+        if new.is_empty() || new == branch {
+            self.name.read(cx).focus_handle(cx).focus(w, cx);
+            return;
+        }
+        let _ = self.shell.update(cx, |shell, cx| {
+            if shell.active_session().as_ref() != Some(&self.session) {
+                return;
+            }
+            let tip = self.source.target.short_hex();
+            let review = format!(
+                "Rename {remote}/{branch} at {tip} to {remote}/{new}? Local upstream settings will not change."
+            );
+            let request = grove_core::op::sync::Sync::Rename {
+                remote: remote.into(),
+                branch: branch.into(),
+                new,
+                expected: self.source.target,
+            };
+            w.close_dialog(cx);
+            shell.run_sync(self.session.clone(), request, Some(review), w, cx);
+        });
+    }
+
     fn content(&self, current: Option<&Ref>, cx: &App) -> impl IntoElement {
         let i18n = &AppState::global(cx).i18n;
         let mut panel = v_flex().gap(px(12.)).child(Input::new(&self.name));
@@ -134,11 +162,17 @@ impl Actions {
                 );
             }
         } else {
-            panel = panel.child(self.named(
-                "branch-track",
-                i18n.t("branch.track"),
-                BranchAction::Track,
-            ));
+            let actions = self.clone();
+            panel = panel.child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(self.named("branch-track", i18n.t("branch.track"), BranchAction::Track))
+                    .child(
+                        button("rename-remote")
+                            .label("Rename remote branch…")
+                            .on_click(move |_, w, cx| actions.rename_remote(w, cx)),
+                    ),
+            );
             if let Some(local) = current {
                 panel = panel.child(self.action(
                     "branch-upstream",

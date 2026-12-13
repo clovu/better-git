@@ -55,12 +55,53 @@ impl GroveShell {
         });
         let target = session.downgrade();
         cx.spawn_in(window, async move |this, cx| {
-            if let Some(confirm) = confirm
-                && confirm.await != Ok(1)
-            {
+            let mut review_changes = false;
+            let mut proceed = if let Some(confirm) = confirm {
+                confirm.await == Ok(1)
+            } else {
+                true
+            };
+            if matches!(request.action, BranchAction::Switch | BranchAction::Track(_)) {
+                let check = service.clone();
+                let handle = repo.clone();
+                let status = cx.background_spawn(async move { check.status(&handle) }).await;
+                if !matches!(&status, Ok(files) if files.is_empty()) {
+                    let prompt = this.update_in(cx, |shell, w, cx| {
+                        if shell.active_session().as_ref() != Some(&session) {
+                            return None;
+                        }
+                        if let Err(e) = status {
+                            shell.show_git_error(e, w, cx);
+                            return None;
+                        }
+                        Some(w.prompt(
+                            PromptLevel::Warning,
+                            "Switch with uncommitted changes?",
+                            Some("Git will carry compatible edits across and refuse to overwrite conflicting files."),
+                            &[
+                                PromptButton::cancel("Cancel"),
+                                PromptButton::new("Review Changes"),
+                                PromptButton::new("Keep Changes"),
+                            ],
+                            cx,
+                        ))
+                    });
+                    let answer = if let Ok(Some(prompt)) = prompt {
+                        prompt.await.ok()
+                    } else {
+                        None
+                    };
+                    review_changes = answer == Some(1);
+                    proceed = answer == Some(2);
+                }
+            }
+            if !proceed {
                 let _ = this.update_in(cx, |shell, w, cx| {
                     if let Some(session) = target.upgrade() {
                         session.update(cx, |s, _| s.changes.writing = false);
+                        if review_changes && shell.active_session().as_ref() == Some(&session) {
+                            shell.set_workspace_mode(grove_core::model::WorkspaceMode::Changes, w, cx);
+                        }
                         shell.flush_refresh(&session, w, cx);
                         shell.notify_panels(cx);
                     }

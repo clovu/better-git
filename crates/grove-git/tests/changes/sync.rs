@@ -180,3 +180,34 @@ fn cancel_live_fetch_preserves_refs_and_cleans_up() {
     .unwrap();
     f.git(&["fsck", "--no-dangling"]);
 }
+
+#[test]
+fn atomic_remote_rename_rejects_collisions_and_allows_reviewed_delete() {
+    let f = Fixture::with_branch();
+    let _bare = f.add_remote();
+    f.git(&["push", "origin", "HEAD:refs/heads/old"]);
+    let expected = f.branch_ref("origin/old").target;
+    let rename = |new: &str| {
+        f.sync(Rename {
+            remote: "origin".into(),
+            branch: "old".into(),
+            new: new.into(),
+            expected,
+        })
+    };
+    assert!(rename("main").is_err());
+    assert!(f.git(&["ls-remote", "origin"]).contains("refs/heads/old"));
+    rename("team/new").unwrap();
+    assert!(rename("resurrected").is_err());
+    let refs = f.git(&["ls-remote", "origin"]);
+    assert!(!refs.contains("refs/heads/old"));
+    assert!(!refs.contains("resurrected"));
+    assert!(refs.contains("refs/heads/team/new"));
+    f.sync(Delete {
+        remote: "origin".into(),
+        branch: "team/new".into(),
+        expected,
+    })
+    .unwrap();
+    assert!(!f.git(&["ls-remote", "origin"]).contains("team/new"));
+}
