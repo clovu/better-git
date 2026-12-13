@@ -7,10 +7,7 @@ use gpui_kit::{
     App, AppContext as _, Context, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, Window, div, px,
 };
-use gpui_kit::{
-    Bounds, InteractiveElement as _, StatefulInteractiveElement as _, WindowBounds, WindowOptions,
-    size,
-};
+use gpui_kit::{InteractiveElement as _, StatefulInteractiveElement as _, WindowOptions, size};
 use grove_core::model::{AppearanceMode, UiDensity};
 use grove_core::service::{MAX_CODE_FONT_SIZE, MIN_CODE_FONT_SIZE};
 
@@ -543,31 +540,23 @@ impl Render for Settings {
 }
 pub fn open_settings_dialog(window: &mut Window, cx: &mut App) {
     let owner = window.window_handle();
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(740.), px(480.)),
-            cx,
-        ))),
-        window_min_size: Some(size(px(650.), px(410.))),
-        ..gpui_kit::component::TitleBar::window_options()
-    };
-    let task = gpui_kit::open_window(options, cx, move |window, cx| {
-        window.set_window_title("Grove Settings");
-        let focus = cx.focus_handle();
-        focus.focus(window, cx);
-        cx.new(|cx| Settings {
-            owner,
-            focus,
-            page: 0,
-            appearance: cx.new(|_| AppearanceSettingsView::new()),
-            error: None,
-        })
-    });
-    cx.spawn(async move |_| {
-        if let Err(e) = task.await {
-            tracing::error!(?e, "cannot open settings");
-        }
-    })
-    .detach();
+    crate::windows::open_or_activate(
+        cx,
+        |cx| WindowOptions {
+            window_min_size: Some(size(px(650.), px(410.))),
+            ..crate::platform::centered_window(Some(window), size(px(740.), px(480.)), cx)
+        },
+        move |window, cx| {
+            window.set_window_title("Grove Settings");
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            cx.new(|cx| Settings {
+                owner,
+                focus,
+                page: 0,
+                appearance: cx.new(|_| AppearanceSettingsView::new()),
+                error: None,
+            })
+        },
+    );
 }

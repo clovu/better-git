@@ -49,28 +49,32 @@ fn main() -> ExitCode {
 
     let cli_repo_path = cli_args.repo_path;
 
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    app.on_reopen(|cx| {
+        if let Err(err) = open_main_window(cx, Instant::now()) {
+            tracing::error!(error = %err, "failed to reopen Grove main window");
+        }
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
 
-            let state = boot.into_app_state(Appearance::Light, cli_repo_path.clone());
-            cx.set_global(state);
+        let state = boot.into_app_state(Appearance::Light, cli_repo_path.clone());
+        cx.set_global(state);
 
-            bind_default_keys(cx);
-            let path = grove_ui::AppState::global(cx).keymap_path.clone();
-            if let Err(error) = grove_ui::keymap::bind_user_keys(&path, cx) {
-                tracing::warn!(%error,"using default keyboard shortcuts");
-                cx.global_mut::<grove_ui::AppState>().keymap_error = Some(error);
-            }
-            menu::install_menus(cx);
-            cx.on_action(|_: &Quit, cx| cx.quit());
+        bind_default_keys(cx);
+        let path = grove_ui::AppState::global(cx).keymap_path.clone();
+        if let Err(error) = grove_ui::keymap::bind_user_keys(&path, cx) {
+            tracing::warn!(%error,"using default keyboard shortcuts");
+            cx.global_mut::<grove_ui::AppState>().keymap_error = Some(error);
+        }
+        menu::install_menus(cx);
+        cx.on_action(|_: &Quit, cx| cx.quit());
 
-            if let Err(err) = open_main_window(cx, startup_instant) {
-                tracing::error!(error = %err, "failed to open Grove main window");
-                cx.quit();
-            }
-        });
+        if let Err(err) = open_main_window(cx, startup_instant) {
+            tracing::error!(error = %err, "failed to open Grove main window");
+            cx.quit();
+        }
+    });
 
     ExitCode::SUCCESS
 }

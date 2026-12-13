@@ -26,10 +26,10 @@ use workspace::Layout;
 
 use gpui_kit::component::{Sizable as _, TitleBar, h_flex, v_flex, v_virtual_list};
 use gpui_kit::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle,
+    App, AppContext as _, ClipboardItem, Context, Div, Entity, ExternalPaths, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render,
     ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, WindowBounds, WindowOptions, div, px, size,
+    WeakEntity, Window, WindowOptions, div, px, size,
 };
 use grove_core::CancellationToken;
 use grove_core::I18n;
@@ -2613,33 +2613,22 @@ impl Render for GroveShell {
 /// Construct macOS-styled window options for Grove's main window.
 pub fn main_window_options(cx: &App) -> WindowOptions {
     let translucency = AppState::global(cx).effective_translucency();
-    let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(960.0), px(600.0))),
         window_background: select_window_background(translucency),
         titlebar: Some(gpui_kit::TitlebarOptions {
             traffic_light_position: Some(gpui_kit::point(px(14.), px(17.))),
             ..TitleBar::title_bar_options()
         }),
-        ..TitleBar::window_options()
+        ..crate::platform::centered_window(None, size(px(1280.), px(820.)), cx)
     }
 }
 
 /// Open the primary Grove window.
 pub fn open_main_window(cx: &mut App, startup_instant: Instant) -> Result<(), String> {
-    let options = main_window_options(cx);
-    let open_task = gpui_kit::open_window(options, cx, move |window, cx| {
+    crate::windows::open_or_activate(cx, main_window_options, move |window, cx| {
         cx.new(|cx| GroveShell::new(window, cx, startup_instant))
     });
-
-    cx.spawn(async move |_| {
-        if let Err(err) = open_task.await {
-            tracing::error!(error = ?err, "failed to open Grove main window");
-        }
-    })
-    .detach();
-
     Ok(())
 }
 

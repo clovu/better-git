@@ -3463,6 +3463,7 @@ dependencies = [
  "grove-store",
  "grove-theme",
  "nucleo",
+ "objc2-core-graphics",
  "serde",
  "serde_json",
  "smol",

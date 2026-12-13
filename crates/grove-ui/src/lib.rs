@@ -12,6 +12,7 @@ pub mod theme;
 pub mod util;
 pub mod views;
 pub mod widgets;
+mod windows;
 
 pub use app::{AppInit, AppState, CommandRegistry};
 pub use shell::{GroveShell, main_window_options, open_main_window};

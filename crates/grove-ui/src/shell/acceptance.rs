@@ -27,6 +27,89 @@ impl RepoWatcher for Bridge {
         NotifyWatcher.watch(repo, Arc::new(self.1.get().unwrap().clone()))
     }
 }
+
+fn init_app(
+    cx: &TestAppContext,
+    root: &std::path::Path,
+    bridge: Arc<Bridge>,
+    cli_repo_path: Option<PathBuf>,
+) {
+    let db = Arc::new(SqliteStore::open(root.join("test.db")).unwrap());
+    let keymap_path = root.join("keymap.json");
+    fs::write(&keymap_path,r#"{"bindings":[{"key":"ctrl-g t","action":"grove::ToggleFileTree","context":"ChangesList"},{"key":"cmd-k","action":null}]}"#).unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::keymap::bind_default_keys(cx);
+        crate::keymap::bind_user_keys(&keymap_path, cx).unwrap();
+        cx.set_global(AppState::new(AppInit {
+            keymap_path,
+            preferences_service: PreferencesService::new(Arc::new(TomlPreferencesStore::new(
+                root.join("test.toml"),
+            ))),
+            repo_service: RepoService::new(
+                Arc::new(SystemGitEnvironment),
+                bridge,
+                db.clone(),
+                db.clone(),
+            ),
+            history_service: HistoryService::new(Arc::new(Git2Reader), db),
+            changes_service: ChangesService::new(
+                Arc::new(Git2Reader),
+                Arc::new(CliWriter::default()),
+            ),
+            prefs: Default::default(),
+            theme_set: grove_theme::builtin_theme_set(),
+            system_appearance: grove_theme::Appearance::Light,
+            git_version: Some(SystemGitEnvironment.detect_git_version().unwrap()),
+            recent_repos: vec![],
+            command_usage: vec![],
+            initial_session_tabs: Default::default(),
+            cli_repo_path,
+        }));
+    });
+}
+
+#[gpui_kit::test]
+fn windows_are_reused_until_closed(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    init_app(cx, dir.path(), Arc::new(Bridge::default()), None);
+    cx.update(|cx| {
+        open_main_window(cx, Instant::now()).unwrap();
+        open_main_window(cx, Instant::now()).unwrap();
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+    let main = cx.windows()[0];
+    assert_eq!(cx.read(App::active_window), Some(main));
+    main.update(cx, |_, window, cx| {
+        open_settings_dialog(window, cx);
+        open_settings_dialog(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 2);
+    let settings = cx.windows().into_iter().find(|w| *w != main).unwrap();
+    assert_eq!(cx.read(App::active_window), Some(settings));
+
+    cx.update(|cx| open_main_window(cx, Instant::now()).unwrap());
+    cx.run_until_parked();
+    assert_eq!(cx.read(App::active_window), Some(main));
+    cx.dispatch_action(main, OpenSettings);
+    cx.run_until_parked();
+    assert_eq!(cx.read(App::active_window), Some(settings));
+    assert_eq!(cx.windows().len(), 2);
+
+    settings
+        .update(cx, |_, window, _| window.remove_window())
+        .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.windows(), vec![main]);
+    cx.dispatch_action(main, OpenSettings);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 2);
+    assert!(!cx.windows().contains(&settings));
+}
+
 #[gpui_kit::test]
 fn changes_window(cx: &mut TestAppContext) {
     let bridge = Arc::new(Bridge::default());
@@ -69,39 +152,7 @@ fn changes_window(cx: &mut TestAppContext) {
     ] {
         fs::write(repo.join(name), source).unwrap();
     }
-    let db = Arc::new(SqliteStore::open(root.join("test.db")).unwrap());
-    let keymap_path = root.join("keymap.json");
-    fs::write(&keymap_path,r#"{"bindings":[{"key":"ctrl-g t","action":"grove::ToggleFileTree","context":"ChangesList"},{"key":"cmd-k","action":null}]}"#).unwrap();
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::keymap::bind_default_keys(cx);
-        crate::keymap::bind_user_keys(&keymap_path, cx).unwrap();
-        cx.set_global(AppState::new(AppInit {
-            keymap_path,
-            preferences_service: PreferencesService::new(Arc::new(TomlPreferencesStore::new(
-                root.join("test.toml"),
-            ))),
-            repo_service: RepoService::new(
-                Arc::new(SystemGitEnvironment),
-                bridge.clone(),
-                db.clone(),
-                db.clone(),
-            ),
-            history_service: HistoryService::new(Arc::new(Git2Reader), db),
-            changes_service: ChangesService::new(
-                Arc::new(Git2Reader),
-                Arc::new(CliWriter::default()),
-            ),
-            prefs: Default::default(),
-            theme_set: grove_theme::builtin_theme_set(),
-            system_appearance: grove_theme::Appearance::Light,
-            git_version: Some(SystemGitEnvironment.detect_git_version().unwrap()),
-            recent_repos: vec![],
-            command_usage: vec![],
-            initial_session_tabs: Default::default(),
-            cli_repo_path: Some(repo.clone()),
-        }));
-    });
+    init_app(cx, root, bridge.clone(), Some(repo.clone()));
     let mut shell = None;
     let handle = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
         let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
