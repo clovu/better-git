@@ -37,7 +37,30 @@ impl CliWriter {
     }
 }
 
+use grove_core::op::sync::{CreateRepo, Sync, Transfer};
 impl GitWriter for CliWriter {
+    fn remotes(&self, repo: &RepoHandle) -> Result<Vec<String>> {
+        crate::sync::remotes(repo)
+    }
+    fn sync(
+        &self,
+        repo: &RepoHandle,
+        request: &Sync,
+        transfer: &Transfer,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        let lock = self.repo_lock(repo);
+        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        crate::sync::execute(repo, request, transfer, sink)
+    }
+    fn create(
+        &self,
+        request: &CreateRepo,
+        transfer: &Transfer,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        crate::sync::create(request, transfer, sink)
+    }
     fn execute(&self, repo: &RepoHandle, op: &Operation, sink: &dyn EventSink) -> Result<()> {
         let lock = self.repo_lock(repo);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -138,11 +161,6 @@ impl GitWriter for CliWriter {
                 }
                 // A failed hook may already have side effects. Never replay a commit.
                 return run(repo, &args, Some(message.as_bytes()), sink);
-            }
-            Operation::Fetch { .. } => {
-                return Err(Error::Unsupported {
-                    message: "Git operation not implemented".into(),
-                });
             }
         }
         let deadline = Instant::now() + Duration::from_secs(3);

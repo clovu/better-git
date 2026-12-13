@@ -416,7 +416,16 @@ impl Render for Settings {
                             };
                         },
                     ))
-                    .child("Pull preferences apply when remote operations are available.")
+                    .child(choice(
+                        cx, "auto-fetch", "Fetch when opening a repository",
+                        if prefs.git.fetch_on_open { "On" } else { "Off" }.into(),
+                        |p| p.git.fetch_on_open = !p.git.fetch_on_open,
+                    ))
+                    .child(choice(
+                        cx, "prune", "Prune stale tracking refs on fetch",
+                        if prefs.git.prune_on_fetch { "On" } else { "Off" }.into(),
+                        |p| p.git.prune_on_fetch = !p.git.prune_on_fetch,
+                    ))
             }
             2 => {
                 let diff = &prefs.diff;

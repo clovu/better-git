@@ -8,7 +8,7 @@ use grove_git::Git2Reader;
 use std::sync::mpsc;
 
 impl Fixture {
-    fn with_branch() -> Self {
+    pub(super) fn with_branch() -> Self {
         let f = Self::new();
         f.git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
         f.write("file", "base");
@@ -16,7 +16,7 @@ impl Fixture {
         f.git(&["commit", "-qm", "base"]);
         f
     }
-    fn branch_ref(&self, name: &str) -> Ref {
+    pub(super) fn branch_ref(&self, name: &str) -> Ref {
         Git2Reader
             .refs(&self.repo)
             .unwrap()

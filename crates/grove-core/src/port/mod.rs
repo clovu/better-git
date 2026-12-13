@@ -100,7 +100,19 @@ pub trait GitReader: Send + Sync {
 }
 
 /// Serialized writes. Completed commands, including failures, go to the sink.
+use crate::op::sync::{CreateRepo, Sync as SyncRequest, Transfer};
+
 pub trait GitWriter: Send + Sync {
+    fn remotes(&self, repo: &RepoHandle) -> Result<Vec<String>>;
+    fn sync(
+        &self,
+        repo: &RepoHandle,
+        request: &SyncRequest,
+        transfer: &Transfer,
+        sink: &dyn EventSink,
+    ) -> Result<()>;
+    fn create(&self, request: &CreateRepo, transfer: &Transfer, sink: &dyn EventSink)
+    -> Result<()>;
     fn execute(
         &self,
         repo: &RepoHandle,

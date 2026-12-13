@@ -575,6 +575,8 @@ fn branch_tree_window(cx: &mut TestAppContext) {
     git(&["branch", "origin/ui/tree"]);
     git(&["branch", "origin/ui/colors"]);
     git(&["remote", "add", "origin", "."]);
+    // Keep this synthetic remote tree fixed even when fetch-on-open is enabled.
+    git(&["config", "remote.origin.skipFetchAll", "true"]);
     git(&["update-ref", "refs/remotes/origin/tree", "HEAD"]);
     git(&["branch", "-u", "origin/tree", "origin/ui/tree"]);
     let bridge = Arc::new(Bridge::default());
@@ -883,4 +885,46 @@ fn revision_actions_window(cx: &mut TestAppContext) {
     cx.simulate_prompt_answer("Revert");
     cx.run_until_parked();
     assert_eq!(git(&["show", "HEAD:file"]), "0");
+}
+
+#[gpui_kit::test]
+fn sync_window(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(&["commit", "--allow-empty", "-qm", "sync test"]);
+    let bare = dir.path().join("remote.git");
+    git(&["init", "-q", "--bare", bare.to_str().unwrap()]);
+    git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click(cx, "open-sync");
+    click(cx, "push");
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert!(git(&["ls-remote", "origin"]).is_empty());
+    click(cx, "open-sync");
+    click(cx, "publish");
+    cx.simulate_prompt_answer("Proceed");
+    cx.run_until_parked();
+    assert_eq!(git(&["rev-parse", "HEAD"]), git(&["rev-parse", "@{u}"]));
+    assert!(git(&["ls-remote", "origin"]).contains("refs/heads/main"));
+    click(cx, "open-sync");
+    click(cx, "fetch-prune-all");
+    assert!(cx.pending_prompt().is_none());
 }

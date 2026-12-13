@@ -22,6 +22,29 @@ impl ChangesService {
         Self { reader, writer }
     }
 
+    pub fn refs(&self, repo: &RepoHandle) -> Result<Vec<crate::model::Ref>> {
+        self.reader.refs(repo)
+    }
+    pub fn remotes(&self, repo: &RepoHandle) -> Result<Vec<String>> {
+        self.writer.remotes(repo)
+    }
+    pub fn sync(
+        &self,
+        repo: &RepoHandle,
+        request: &crate::op::sync::Sync,
+        transfer: &crate::op::sync::Transfer,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer.sync(repo, request, transfer, sink)
+    }
+    pub fn create_repo(
+        &self,
+        request: &crate::op::sync::CreateRepo,
+        transfer: &crate::op::sync::Transfer,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer.create(request, transfer, sink)
+    }
     pub fn conflict(
         &self,
         repo: &RepoHandle,

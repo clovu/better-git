@@ -10,7 +10,9 @@ mod integration;
 mod partial;
 pub mod reader;
 mod resolution;
+mod sync;
 mod texts;
+mod transport;
 mod watcher;
 mod writer;
 pub use watcher::NotifyWatcher;
@@ -107,6 +109,14 @@ pub fn parse_git_version_output(raw: &str) -> Result<GitVersion> {
         minor,
         patch,
     })
+}
+
+/// Opt in only from an executable that implements the Grove askpass entry point.
+#[cfg(target_os = "macos")]
+pub fn enable_askpass() {
+    if let Ok(path) = std::env::current_exe() {
+        let _ = transport::ASKPASS.set(path);
+    }
 }
 
 #[cfg(test)]

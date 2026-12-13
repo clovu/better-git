@@ -1,5 +1,7 @@
 //! Grove binary entry point (`docs/02-architecture.md` §4.6).
 
+#[cfg(target_os = "macos")]
+mod askpass;
 pub mod bootstrap;
 pub mod cli;
 pub mod logging;
@@ -14,6 +16,13 @@ use grove_ui::keymap::{Quit, bind_default_keys};
 use grove_ui::open_main_window;
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    {
+        if env::var_os("GROVE_ASKPASS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            return askpass::run();
+        }
+        grove_git::enable_askpass();
+    }
     let startup_instant = Instant::now();
     let cli_args = match cli::CliArgs::parse_from(env::args().skip(1)) {
         Ok(args) => args,

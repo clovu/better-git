@@ -15,6 +15,7 @@ mod revisions;
 mod sidebar;
 use sidebar::render_sidebar_panel;
 pub mod session;
+mod sync;
 mod tools;
 mod watch;
 pub mod welcome;
@@ -667,6 +668,7 @@ fn area_title_key(area: FocusArea, mode: WorkspaceMode) -> &'static str {
 
 /// Focus and data live independently of the currently visible splits.
 pub struct GroveShell {
+    creating: Option<grove_core::op::sync::Transfer>,
     focus_handle: FocusHandle,
     layout: Layout,
     tab_scroll: gpui_kit::ScrollHandle,
@@ -715,6 +717,7 @@ impl GroveShell {
         let focus_handle = cx.focus_handle();
         let mut shell = Self {
             focus_handle,
+            creating: None,
             layout: Layout::default(),
             tab_scroll: gpui_kit::ScrollHandle::new(),
             panels: [sidebar, main_list, right_pane, bottom_diff, git_output],
@@ -1022,6 +1025,7 @@ impl GroveShell {
         self.tabs.push(session_ent.clone());
         let new_ix = self.tabs.len() - 1;
         self.watch_repository(&session_ent, window, cx);
+        self.fetch_on_open(session_ent, window, cx);
 
         if activate {
             self.activate_tab(new_ix, window, cx);
@@ -2317,6 +2321,7 @@ impl Render for GroveShell {
                 this.adjust_zoom(0, true, window, cx);
             }))
             .child(title_bar)
+            .children(self.transfer_bar(window, cx))
             .children(self.operation_bar(cx))
             .child(body)
             .child(status_bar)

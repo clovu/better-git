@@ -310,6 +310,11 @@ impl GroveShell {
                 );
             right = right
                 .child(
+                    button("open-sync")
+                        .label("Sync")
+                        .on_click(cx.listener(|shell, _, w, cx| shell.open_sync(w, cx))),
+                )
+                .child(
                     icon_button("refresh", IconName::RefreshCw, "Refresh  ⌘R")
                         .on_click(|_, w, cx| w.dispatch_action(Box::new(RefreshRepository), cx)),
                 )

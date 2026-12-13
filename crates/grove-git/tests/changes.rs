@@ -1237,3 +1237,5 @@ fn batch_rechecks_after_index_lock_contention() {
 
 #[path = "changes/branches.rs"]
 mod branches;
+#[path = "changes/sync.rs"]
+mod sync;

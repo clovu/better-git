@@ -4,6 +4,7 @@ mod branch;
 pub mod history;
 pub mod integration;
 pub mod resolution;
+pub mod sync;
 pub use branch::{BranchAction, BranchRequest};
 
 use crate::model::{Change, CommitBase, DiffScopePreference, UndoTarget, WorktreeStamp};
@@ -102,8 +103,4 @@ pub enum Operation {
     Commit(CommitRequest),
     Discard(Box<DiscardRequest>),
     UndoCommit(UndoTarget),
-    Fetch {
-        remote: Option<String>,
-        prune: bool,
-    },
 }
