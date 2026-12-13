@@ -70,6 +70,7 @@ pub(super) fn execute(
     let repo = open_repo(handle)?;
     let git = |args: &[&str]| run(handle, args, None, sink);
     match request {
+        Integration::Resolve(file, text) => crate::resolution::apply(handle, file, text, sink),
         Integration::Start {
             current,
             incoming,

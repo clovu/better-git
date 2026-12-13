@@ -109,7 +109,7 @@
   "cmd.focus_composer": "Focus Commit Composer",
   "shortcuts.group.changes": "Changes",
   "changes.toggle_stage": "Stage or unstage the selected file in Changes",
-  "changes.conflict_hint": "Resolve this conflict outside Grove, then refresh the file list.",
+  "changes.conflict_hint": "Choose Resolve… beside the file to review both sides, or resolve and stage it externally.",
   "changes.empty_scope": "No changes in this comparison",
   "changes.all": "All",
   "changes.conflicted": "Conflicted",

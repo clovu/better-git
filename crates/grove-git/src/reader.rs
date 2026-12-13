@@ -28,6 +28,13 @@ impl Git2Reader {
 }
 
 impl GitReader for Git2Reader {
+    fn conflict(
+        &self,
+        repo: &RepoHandle,
+        path: &str,
+    ) -> Result<grove_core::op::resolution::ConflictFile> {
+        crate::resolution::read(repo, path)
+    }
     fn progress(&self, repo: &RepoHandle) -> Result<Option<grove_core::op::integration::Progress>> {
         crate::integration::progress(repo)
     }

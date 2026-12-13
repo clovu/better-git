@@ -22,6 +22,13 @@ impl ChangesService {
         Self { reader, writer }
     }
 
+    pub fn conflict(
+        &self,
+        repo: &RepoHandle,
+        path: &str,
+    ) -> Result<crate::op::resolution::ConflictFile> {
+        self.reader.conflict(repo, path)
+    }
     pub fn integrate(
         &self,
         repo: &RepoHandle,

@@ -9,6 +9,7 @@ use std::sync::mpsc;
 
 fn prompt(request: &Integration) -> Option<(String, String, &'static str)> {
     match request {
+        Integration::Resolve(..) => None,
         Integration::Start {
             current,
             incoming,
@@ -162,6 +163,7 @@ impl GroveShell {
                     ..
                 }
             );
+            let resolving = matches!(request, Integration::Resolve(..));
             let outcome = if cancelled {
                 None
             } else {
@@ -193,8 +195,15 @@ impl GroveShell {
                     if (conflicted || squash) && shell.active_session().as_ref() == Some(&session) {
                         shell.set_workspace_mode(WorkspaceMode::Changes, w, cx);
                     }
+                    if resolving
+                        && result.is_ok()
+                        && shell.active_session().as_ref() == Some(&session)
+                    {
+                        use gpui_kit::component::WindowExt as _;
+                        w.close_dialog(cx);
+                    }
                     if let Err(err) = result
-                        && !conflicted
+                        && (!conflicted || resolving)
                     {
                         shell.show_git_error(err, w, cx);
                     }

@@ -8,6 +8,7 @@ mod discard;
 mod integration;
 mod partial;
 pub mod reader;
+mod resolution;
 mod texts;
 mod watcher;
 mod writer;

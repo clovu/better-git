@@ -10,6 +10,7 @@ pub mod inspector;
 mod integration;
 mod partial;
 mod ref_tree;
+mod resolution;
 mod sidebar;
 use sidebar::render_sidebar_panel;
 pub mod session;

@@ -788,4 +788,34 @@ fn integration_window(cx: &mut TestAppContext) {
         assert_eq!(fs::read_to_string(&file).unwrap(), "current\n");
         click(cx, "sidebar-ws-history");
     }
+
+    click(cx, "branch-actions-refs/heads/topic");
+    click(cx, "merge-commit");
+    cx.simulate_prompt_answer("Merge");
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.click(("resolve-file", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for id in [
+        "take-left",
+        "undo-choice",
+        "take-right",
+        "undo-choice",
+        "take-both",
+        "apply-resolution",
+    ] {
+        click(cx, id);
+    }
+    assert_eq!(git(&["show", ":sample"]), "current\nincoming\n");
+    click(cx, "op-continue");
+    assert_eq!(git(&["show", "HEAD:sample"]), "current\nincoming\n");
+    assert_eq!(
+        git(&["rev-list", "--parents", "-1", "HEAD"])
+            .split_whitespace()
+            .count(),
+        3
+    );
 }

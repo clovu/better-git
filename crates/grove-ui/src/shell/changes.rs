@@ -337,6 +337,25 @@ pub(super) fn render_list(
                         });
                     }
                 });
+            let row = if group == ChangeGroup::Conflicted {
+                let path = change.path.clone();
+                let weak = shell.clone();
+                row.child(
+                    button(("resolve-file", ix))
+                        .label("Resolve…")
+                        .disabled(busy)
+                        .on_click(move |_, w, cx| {
+                            cx.stop_propagation();
+                            if let Some(weak) = &weak {
+                                let _ = weak.update(cx, |shell, cx| {
+                                    shell.resolve_file(path.clone(), w, cx)
+                                });
+                            }
+                        }),
+                )
+            } else {
+                row
+            };
             let row = if is_selected {
                 row.bg(to_hsla(theme.colors.accent_subtle))
             } else {

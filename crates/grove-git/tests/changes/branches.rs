@@ -193,3 +193,18 @@ fn conflicted_steps_recheck_progress_and_can_resume_or_abort() {
         }
     }
 }
+#[test]
+fn resolution_rejects_markers_and_external_edits() {
+    let f = Fixture::diverged(true);
+    assert!(f.start(Strategy::MergeCommit).is_err());
+    let review = f.service.conflict(&f.repo, "file").unwrap();
+    let apply = |text| f.integrate(Integration::Resolve(Box::new(review.clone()), text));
+    assert!(apply(review.text.clone()).is_err());
+    f.write("file", "external\n");
+    assert!(apply("edited\n".into()).is_err());
+    assert_eq!(
+        std::fs::read_to_string(f.repo.workdir.join("file")).unwrap(),
+        "external\n"
+    );
+    assert_eq!(f.git(&["diff", "--name-only", "--diff-filter=U"]), "file\n");
+}

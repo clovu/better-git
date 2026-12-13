@@ -2,6 +2,7 @@
 
 mod branch;
 pub mod integration;
+pub mod resolution;
 pub use branch::{BranchAction, BranchRequest};
 
 use crate::model::{Change, CommitBase, DiffScopePreference, UndoTarget, WorktreeStamp};
