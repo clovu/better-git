@@ -1,6 +1,7 @@
 //! The same five focus targets have different spatial relationships in each task.
 use super::*;
 use crate::widgets::{icon_button, segment, segments};
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 
 #[derive(Default)]
@@ -15,6 +16,10 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    pub(super) fn diff_visible(&self) -> bool {
+        !self.output && !self.hide_diff
+    }
+
     fn rail(&self, mode: WorkspaceMode, w: &Window) -> bool {
         match mode {
             WorkspaceMode::History => self
@@ -51,6 +56,9 @@ impl Layout {
 
 impl GroveShell {
     pub(super) fn show_diff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.layout.diff_visible() {
+            return;
+        }
         // F7 can come from the output view. Never leave focus attached to a removed panel.
         if self.shared.active_focus.get() == FocusArea::GitOutput {
             self.focus_area(FocusArea::BottomDiff, window, cx);
@@ -89,9 +97,16 @@ impl GroveShell {
         let height = f32::from(w.viewport_size().height);
         let width = f32::from(w.viewport_size().width);
         let preview = self.layout.output || !self.layout.hide_diff;
-        let viewer = self.panels[if self.layout.output { 4 } else { 3 }].clone();
-        let list = self.panels[1].clone();
-        let details = self.panels[2].clone();
+        // Panels own their invalidation. Let GPUI reuse an unchanged subtree on
+        // unrelated toolbar/hover updates; new bounds and refreshes still relayout.
+        let panel = |ix: usize| {
+            self.panels[ix]
+                .clone()
+                .cached(gpui_kit::StyleRefinement::default().size_full())
+        };
+        let viewer = panel(if self.layout.output { 4 } else { 3 });
+        let list = panel(1);
+        let details = panel(2);
         let mut columns = h_resizable(if history {
             "history-columns"
         } else {
@@ -102,7 +117,7 @@ impl GroveShell {
                 .size(px((width * 0.18).clamp(184., 252.)))
                 .size_range(px(164.)..px(320.))
                 .visible(rail)
-                .child(self.panels[0].clone()),
+                .child(panel(0)),
         );
         if history {
             let review = h_resizable("commit-review")
@@ -191,6 +206,7 @@ impl GroveShell {
             repos = repos.child(
                 h_flex()
                     .id(("repo-tab", ix))
+                    .test_support()
                     .role(gpui_kit::Role::Button)
                     .aria_label(s.record.name.clone())
                     .tooltip({
@@ -272,7 +288,11 @@ impl GroveShell {
                         t,
                     )
                     .icon(glyph(IconName::GitCommitHorizontal))
-                    .on_click(|_, w, cx| w.dispatch_action(Box::new(SwitchToHistory), cx)),
+                    .on_click(move |_, w, cx| {
+                        if !history {
+                            w.dispatch_action(Box::new(SwitchToHistory), cx);
+                        }
+                    }),
                 )
                 .child(
                     segment(
@@ -282,7 +302,11 @@ impl GroveShell {
                         t,
                     )
                     .icon(glyph(IconName::FileDiff))
-                    .on_click(|_, w, cx| w.dispatch_action(Box::new(SwitchToChanges), cx)),
+                    .on_click(move |_, w, cx| {
+                        if history {
+                            w.dispatch_action(Box::new(SwitchToChanges), cx);
+                        }
+                    }),
                 );
             right = right
                 .child(

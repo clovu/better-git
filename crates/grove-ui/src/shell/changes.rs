@@ -741,11 +741,17 @@ impl GroveShell {
         let Some(session) = self.active_session() else {
             return;
         };
+        let state = &session.read(cx).changes;
+        if ix >= state.rows().len() || !state.visible(&state.rows()[ix]) {
+            return;
+        }
+        let unchanged = !toggle && !range && state.selected == Some(ix) && state.marks.is_empty();
+        self.show_diff(window, cx);
+        if unchanged {
+            return;
+        }
         let changed = session.update(cx, |s, _| {
             let state = &mut s.changes;
-            if ix >= state.rows().len() || !state.visible(&state.rows()[ix]) {
-                return false;
-            }
             let mut ix = ix;
             if range {
                 let anchor = state.anchor.or(state.selected).unwrap_or(ix);
@@ -804,11 +810,10 @@ impl GroveShell {
                 .scroll_to_item(offset + prefix[..ix].iter().filter(|r| state.visible(r)).count());
             true
         });
-        self.show_diff(window, cx);
         if changed {
             self.reload_change_diff(session, window, cx);
         } else {
-            self.notify_panels(cx);
+            self.notify_changes(&session, cx);
         }
     }
 

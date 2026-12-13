@@ -71,3 +71,17 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 # Dev / test
 tempfile = "3.27.0"
+
+# Keep the edit/build loop incremental, but fit layout and painting into a
+# high-refresh display's frame budget without optimizing the entire Git/SQL stack.
+[profile.dev.package.gpui-pre]
+opt-level = 3
+
+[profile.dev.package.gpui-component]
+opt-level = 3
+
+[profile.dev.package.taffy]
+opt-level = 3
+
+[profile.dev.package.grove-ui]
+opt-level = 2

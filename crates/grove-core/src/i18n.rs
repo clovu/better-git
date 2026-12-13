@@ -1,6 +1,7 @@
 //! Externalized UI string catalog (`FR-SET-04`, `docs/02-architecture.md` §6.2).
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -26,7 +27,7 @@ impl Locale {
 #[derive(Debug, Clone)]
 pub struct I18n {
     locale: Locale,
-    strings: BTreeMap<String, String>,
+    strings: Arc<BTreeMap<String, String>>,
 }
 
 impl Default for I18n {
@@ -42,7 +43,10 @@ impl I18n {
         };
         let strings: BTreeMap<String, String> =
             serde_json::from_str(raw).expect("embedded locale JSON must be valid");
-        Self { locale, strings }
+        Self {
+            locale,
+            strings: Arc::new(strings),
+        }
     }
 
     pub const fn locale(&self) -> Locale {

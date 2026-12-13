@@ -333,6 +333,9 @@ impl Render for Settings {
                 .justify_start()
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.page == ix {
+                        return;
+                    }
                     this.page = ix;
                     this.error = None;
                     cx.notify();

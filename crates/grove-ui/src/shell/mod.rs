@@ -19,10 +19,12 @@ use std::process::Command;
 use std::rc::Rc;
 use std::time::Instant;
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::diff::{DiffMode, DiffState};
 use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use workspace::Layout;
 
 use gpui_kit::component::{Sizable as _, TitleBar, h_flex, v_flex, v_virtual_list};
@@ -58,7 +60,7 @@ use crate::platform::select_window_background;
 use crate::shell::diff_pane::{DiffPaneCallbacks, render_diff_pane};
 use crate::shell::graph_canvas::{render_graph_cell, render_ref_badges};
 use crate::shell::inspector::{InspectorCallbacks, render_inspector_pane};
-use crate::shell::session::{CommitListEntry, RefSection, RepoTabSession, SidebarNavItem};
+use crate::shell::session::{CommitListEntry, RefSection, RepoTabSession, SidebarRow};
 use crate::shell::welcome::{WelcomeCallbacks, render_welcome_screen};
 use crate::theme::to_hsla;
 use crate::util::time::{format_relative_seconds, now_unix_seconds};
@@ -128,7 +130,6 @@ impl Render for AreaPanel {
                 session_ent.as_ref(),
                 shell_weak.clone(),
                 row_h,
-                &i18n,
                 &theme,
                 cx,
             ),
@@ -284,127 +285,43 @@ fn render_sidebar_panel(
     session_ent: Option<&Entity<RepoTabSession>>,
     shell_weak: Option<WeakEntity<GroveShell>>,
     row_height: f32,
-    i18n: &I18n,
     theme: &Theme,
     cx: &App,
 ) -> Div {
     let Some(session_ent) = session_ent else {
-        return render_no_repo_state(i18n, theme);
+        return render_no_repo_state(&AppState::global(cx).i18n, theme);
     };
     let session = session_ent.read(cx);
     let filter_input = Input::new(&session.ref_filter_input)
         .h(px(28.))
         .prefix(glyph(IconName::Search))
         .cleanable(true);
-    let nav_items = session.sidebar_nav_items();
-    let cursor_target = nav_items
-        .get(session.sidebar_cursor_ix)
-        .filter(|_| focused)
-        .cloned();
-    let active_mode = session.filter.mode.clone();
-    let current_branch_text = session.current_branch_label();
-    let (locals, remotes, tags) = session.filtered_refs_by_section();
-    let local_collapsed = session
-        .collapsed_sections
-        .contains(&RefSection::LocalBranches);
-    let remote_collapsed = session.collapsed_sections.contains(&RefSection::Remotes);
-    let tag_collapsed = session.collapsed_sections.contains(&RefSection::Tags);
-    let has_filter_query = !session.ref_filter_query.is_empty();
-
-    let all_selected = active_mode == GraphScopeMode::AllBranches;
-    let all_cursor = cursor_target == Some(SidebarNavItem::AllCommits);
-    let shell_all = shell_weak.clone();
-    let all_row = render_scope_row(
-        "sidebar-scope-all",
-        i18n.t("sidebar.all_commits"),
-        None,
-        all_selected,
-        all_cursor,
-        row_height,
-        theme,
-        move |window, cx| {
-            if let Some(weak) = &shell_all {
-                let _ = weak.update(cx, |shell, cx| {
-                    shell.set_graph_scope(GraphScopeMode::AllBranches, window, cx);
-                });
-            }
+    let source = session_ent.clone();
+    let scroll = gpui_kit::uniform_list(
+        "sidebar-refs-scroll",
+        session.sidebar_rows.len(),
+        move |range, _, cx| {
+            let s = source.read(cx);
+            let app = AppState::global(cx);
+            let cursor = s.sidebar_nav[s.sidebar_cursor_ix];
+            range
+                .map(|ix| {
+                    render_sidebar_row(
+                        s,
+                        ix,
+                        focused && cursor == ix,
+                        row_height,
+                        app,
+                        shell_weak.clone(),
+                    )
+                })
+                .collect()
         },
-    );
-
-    let cur_selected = active_mode == GraphScopeMode::CurrentBranch;
-    let cur_cursor = cursor_target == Some(SidebarNavItem::CurrentBranch);
-    let shell_cur = shell_weak.clone();
-    let cur_row = render_scope_row(
-        "sidebar-scope-current",
-        &current_branch_text,
-        Some("HEAD"),
-        cur_selected,
-        cur_cursor,
-        row_height,
-        theme,
-        move |window, cx| {
-            if let Some(weak) = &shell_cur {
-                let _ = weak.update(cx, |shell, cx| {
-                    shell.set_graph_scope(GraphScopeMode::CurrentBranch, window, cx);
-                });
-            }
-        },
-    );
-
-    let mut scroll = v_flex()
-        .id("sidebar-refs-scroll")
-        .w_full()
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .gap(px(14.))
-        .pb(px(12.))
-        .child(v_flex().w_full().gap(px(2.0)).child(all_row).child(cur_row));
-
-    scroll = scroll.child(render_ref_group(
-        "local",
-        i18n.t("sidebar.section.local_branches"),
-        RefSection::LocalBranches,
-        local_collapsed,
-        &locals,
-        &active_mode,
-        cursor_target.as_ref(),
-        has_filter_query,
-        row_height,
-        i18n,
-        theme,
-        shell_weak.clone(),
-    ));
-
-    scroll = scroll.child(render_ref_group(
-        "remote",
-        i18n.t("sidebar.section.remotes"),
-        RefSection::Remotes,
-        remote_collapsed,
-        &remotes,
-        &active_mode,
-        cursor_target.as_ref(),
-        has_filter_query,
-        row_height,
-        i18n,
-        theme,
-        shell_weak.clone(),
-    ));
-
-    scroll = scroll.child(render_ref_group(
-        "tags",
-        i18n.t("sidebar.section.tags"),
-        RefSection::Tags,
-        tag_collapsed,
-        &tags,
-        &active_mode,
-        cursor_target.as_ref(),
-        has_filter_query,
-        row_height,
-        i18n,
-        theme,
-        shell_weak,
-    ));
+    )
+    .track_scroll(&session.sidebar_scroll)
+    .w_full()
+    .flex_1()
+    .min_h_0();
 
     v_flex()
         .size_full()
@@ -412,6 +329,85 @@ fn render_sidebar_panel(
         .gap(px(8.0))
         .child(div().flex_shrink_0().w_full().child(filter_input))
         .child(scroll)
+}
+
+fn render_sidebar_row(
+    s: &RepoTabSession,
+    ix: usize,
+    is_cursor: bool,
+    row_height: f32,
+    app: &AppState,
+    shell: Option<WeakEntity<GroveShell>>,
+) -> Div {
+    let theme = &app.active_theme;
+    let i18n = &app.i18n;
+    let row = div().w_full().h(px(row_height + 2.)).flex().items_center();
+    match s.sidebar_rows[ix] {
+        SidebarRow::All | SidebarRow::Current => {
+            let (id, label, badge, scope) = if matches!(s.sidebar_rows[ix], SidebarRow::All) {
+                (
+                    "sidebar-scope-all",
+                    i18n.t("sidebar.all_commits").to_owned(),
+                    None,
+                    GraphScopeMode::AllBranches,
+                )
+            } else {
+                (
+                    "sidebar-scope-current",
+                    s.current_branch_label(),
+                    Some("HEAD"),
+                    GraphScopeMode::CurrentBranch,
+                )
+            };
+            row.child(render_scope_row(
+                id,
+                &label,
+                badge,
+                s.filter.mode == scope,
+                is_cursor,
+                row_height,
+                theme,
+                move |w, cx| {
+                    if let Some(weak) = &shell {
+                        let _ = weak
+                            .update(cx, |shell, cx| shell.set_graph_scope(scope.clone(), w, cx));
+                    }
+                },
+            ))
+        }
+        SidebarRow::Header(section, count) => {
+            let (_, key) = section.labels();
+            row.child(render_ref_header(
+                i18n.t(key),
+                section,
+                s.collapsed_sections.contains(&section),
+                count,
+                theme,
+                shell,
+            ))
+        }
+        SidebarRow::Empty => {
+            row.child(metadata(theme).child(i18n.t("sidebar.no_matching_refs").to_owned()))
+        }
+        SidebarRow::Ref {
+            section,
+            index,
+            ordinal,
+        } => {
+            let r = &s.refs[index];
+            let selected = matches!(&s.filter.mode, GraphScopeMode::Ref(f) if f == &r.full_name);
+            row.child(render_ref_row(
+                section.labels().0,
+                ordinal,
+                r,
+                selected,
+                is_cursor,
+                row_height,
+                theme,
+                shell,
+            ))
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -488,28 +484,21 @@ fn render_scope_row(
     row
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_ref_group(
-    id_prefix: &'static str,
+fn render_ref_header(
     title: &str,
     section: RefSection,
     collapsed: bool,
-    refs: &[Ref],
-    active_mode: &GraphScopeMode,
-    cursor_target: Option<&SidebarNavItem>,
-    has_filter_query: bool,
-    row_height: f32,
-    i18n: &I18n,
+    count: usize,
     theme: &Theme,
-    shell_weak: Option<WeakEntity<GroveShell>>,
-) -> Div {
+    shell_toggle: Option<WeakEntity<GroveShell>>,
+) -> gpui_kit::Stateful<Div> {
+    let (id_prefix, _) = section.labels();
     let arrow = glyph(if collapsed {
         IconName::ChevronRight
     } else {
         IconName::ChevronDown
     });
-    let shell_toggle = shell_weak.clone();
-    let header = h_flex()
+    h_flex()
         .id(SharedString::from(format!("ref-sec-{id_prefix}")))
         .role(gpui_kit::Role::Button)
         .aria_label(title.to_owned())
@@ -543,118 +532,105 @@ fn render_ref_group(
             div()
                 .text_size(px(theme.typography.caption_size))
                 .text_color(to_hsla(theme.colors.fg_disabled))
-                .child(SharedString::from(refs.len().to_string())),
-        );
+                .child(SharedString::from(count.to_string())),
+        )
+}
 
-    let mut group = v_flex().flex_shrink_0().w_full().gap(px(2.0)).child(header);
-    if collapsed {
-        return group;
+#[allow(clippy::too_many_arguments)]
+fn render_ref_row(
+    id_prefix: &'static str,
+    ix: usize,
+    r: &Ref,
+    is_selected: bool,
+    is_cursor: bool,
+    row_height: f32,
+    theme: &Theme,
+    shell_ref: Option<WeakEntity<GroveShell>>,
+) -> gpui_kit::Stateful<Div> {
+    let bg = if is_selected {
+        to_hsla(theme.colors.accent_subtle)
+    } else if is_cursor {
+        to_hsla(theme.colors.bg_hover)
+    } else {
+        gpui_kit::Hsla::transparent_black()
+    };
+    let fg = if is_selected || r.is_head {
+        to_hsla(theme.colors.accent_default)
+    } else {
+        to_hsla(theme.colors.fg_primary)
+    };
+
+    let symbol = match r.kind {
+        RefKind::Tag => IconName::Tag,
+        RefKind::RemoteBranch => IconName::Cloud,
+        _ if r.is_head => IconName::Check,
+        _ => IconName::GitBranch,
+    };
+    let display_name = r.short_name.clone();
+    let mut tracking = String::new();
+    if let Some(a) = r.ahead
+        && a > 0
+    {
+        tracking.push_str(&format!("↑{a}"));
     }
-
-    if refs.is_empty() && has_filter_query {
-        return group.child(
-            div()
-                .px(px(8.0))
-                .py(px(2.0))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_disabled))
-                .child(SharedString::from(
-                    i18n.t("sidebar.no_matching_refs").to_string(),
-                )),
-        );
-    }
-
-    for (ix, r) in refs.iter().enumerate() {
-        let is_selected = matches!(active_mode, GraphScopeMode::Ref(f) if f == &r.full_name);
-        let is_cursor = matches!(cursor_target, Some(SidebarNavItem::Ref(f)) if f == &r.full_name);
-        let bg = if is_selected {
-            to_hsla(theme.colors.accent_subtle)
-        } else if is_cursor {
-            to_hsla(theme.colors.bg_hover)
-        } else {
-            gpui_kit::Hsla::transparent_black()
-        };
-        let fg = if is_selected || r.is_head {
-            to_hsla(theme.colors.accent_default)
-        } else {
-            to_hsla(theme.colors.fg_primary)
-        };
-
-        let symbol = match r.kind {
-            RefKind::Tag => IconName::Tag,
-            RefKind::RemoteBranch => IconName::Cloud,
-            _ if r.is_head => IconName::Check,
-            _ => IconName::GitBranch,
-        };
-        let display_name = r.short_name.clone();
-        let mut tracking = String::new();
-        if let Some(a) = r.ahead
-            && a > 0
-        {
-            tracking.push_str(&format!("↑{a}"));
-        }
-        if let Some(b) = r.behind
-            && b > 0
-        {
-            if !tracking.is_empty() {
-                tracking.push(' ');
-            }
-            tracking.push_str(&format!("↓{b}"));
-        }
-
-        let full_name = r.full_name.clone();
-        let shell_ref = shell_weak.clone();
-        let mut item = h_flex()
-            .id(SharedString::from(format!("ref-{id_prefix}-{ix}")))
-            .role(gpui_kit::Role::Button)
-            .aria_label(display_name.clone())
-            .aria_selected(is_selected)
-            .w_full()
-            .h(px(row_height))
-            .px(px(8.0))
-            .rounded(px(theme.metrics.control_radius))
-            .items_center()
-            .justify_between()
-            .gap(px(6.0))
-            .cursor_pointer()
-            .bg(bg)
-            .hover(|s| s.bg(to_hsla(theme.colors.bg_hover)))
-            .on_click(move |_, window, cx| {
-                if let Some(weak) = &shell_ref {
-                    let target = GraphScopeMode::Ref(full_name.clone());
-                    let _ = weak.update(cx, |shell, cx| {
-                        shell.set_graph_scope(target, window, cx);
-                    });
-                }
-            })
-            .child(glyph(symbol).text_color(if r.is_head {
-                fg
-            } else {
-                to_hsla(theme.colors.fg_secondary)
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(theme.typography.secondary_size))
-                    .text_color(fg)
-                    .child(SharedString::from(display_name)),
-            );
-
+    if let Some(b) = r.behind
+        && b > 0
+    {
         if !tracking.is_empty() {
-            item = item.child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(px(theme.typography.caption_size - 1.0))
-                    .text_color(to_hsla(theme.colors.fg_tertiary))
-                    .child(SharedString::from(tracking)),
-            );
+            tracking.push(' ');
         }
-        group = group.child(item);
+        tracking.push_str(&format!("↓{b}"));
     }
 
-    group
+    let full_name = r.full_name.clone();
+    let mut item = h_flex()
+        .id(SharedString::from(format!("ref-{id_prefix}-{ix}")))
+        .role(gpui_kit::Role::Button)
+        .aria_label(display_name.clone())
+        .aria_selected(is_selected)
+        .w_full()
+        .h(px(row_height))
+        .px(px(8.0))
+        .rounded(px(theme.metrics.control_radius))
+        .items_center()
+        .justify_between()
+        .gap(px(6.0))
+        .cursor_pointer()
+        .bg(bg)
+        .hover(|s| s.bg(to_hsla(theme.colors.bg_hover)))
+        .on_click(move |_, window, cx| {
+            if let Some(weak) = &shell_ref {
+                let target = GraphScopeMode::Ref(full_name.clone());
+                let _ = weak.update(cx, |shell, cx| {
+                    shell.set_graph_scope(target, window, cx);
+                });
+            }
+        })
+        .child(glyph(symbol).text_color(if r.is_head {
+            fg
+        } else {
+            to_hsla(theme.colors.fg_secondary)
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(theme.typography.secondary_size))
+                .text_color(fg)
+                .child(SharedString::from(display_name)),
+        );
+
+    if !tracking.is_empty() {
+        item = item.child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(theme.typography.caption_size - 1.0))
+                .text_color(to_hsla(theme.colors.fg_tertiary))
+                .child(SharedString::from(tracking)),
+        );
+    }
+    item
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -851,7 +827,7 @@ fn render_commit_graph_row(
     now_secs: i64,
     theme: &Theme,
     shell_weak: Option<WeakEntity<GroveShell>>,
-) -> gpui_kit::Stateful<Div> {
+) -> impl gpui_kit::IntoElement + use<> {
     let bg = if is_selected {
         to_hsla(theme.colors.accent_subtle)
     } else {
@@ -909,6 +885,7 @@ fn render_commit_graph_row(
         .child(byline);
     h_flex()
         .id(("commit-row", ix))
+        .test_support()
         .role(gpui_kit::Role::Button)
         .aria_label(format!(
             "{} · {} · {}",
@@ -924,12 +901,8 @@ fn render_commit_graph_row(
         .gap(px(6.0))
         .cursor_pointer()
         .bg(bg)
-        .hover(|s| {
-            if !is_selected {
-                s.bg(to_hsla(theme.colors.bg_hover))
-            } else {
-                s
-            }
+        .when(!is_selected, |row| {
+            row.hover(|s| s.bg(to_hsla(theme.colors.bg_hover)))
         })
         .on_click(move |_, window, cx| {
             if let Some(weak) = &shell_weak {
@@ -1142,11 +1115,11 @@ impl GroveShell {
         };
 
         for path in &initial_tabs.open_paths {
-            let _ = self.open_repository_internal(path.clone(), false, window, cx);
+            self.open_repository_internal(path.clone(), false, window, cx);
         }
 
         if let Some(cli_repo) = cli_path {
-            let _ = self.open_repository_internal(cli_repo, true, window, cx);
+            self.open_repository_internal(cli_repo, true, window, cx);
         } else if let Some(active_path) = initial_tabs.active_path
             && let Some(ix) = self
                 .tabs
@@ -1261,12 +1234,7 @@ impl GroveShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.open_repository_internal(path, true, window, cx) {
-            self.persist_session_tabs(cx);
-            self.refresh_recent_repos(cx);
-            self.focus_area(FocusArea::MainList, window, cx);
-        }
-        cx.notify();
+        self.open_repository_internal(path, true, window, cx);
     }
 
     fn open_repository_internal(
@@ -1275,30 +1243,45 @@ impl GroveShell {
         activate: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
+        // Tab paths are already canonical. Avoid Git discovery and recent/UI-state
+        // writes on the common path; still resolve aliases and nested directories.
+        if let Some(ix) = self
+            .tabs
+            .iter()
+            .position(|t| t.read(cx).handle.workdir == path)
+        {
+            if activate {
+                self.welcome_error = None;
+                self.activate_tab(ix, window, cx);
+            }
+            return;
+        }
         let repo_service = AppState::global(cx).repo_service.clone();
         let opened = match repo_service.open_repo(&path) {
             Ok(opened) => opened,
             Err(err) => {
                 if activate {
                     self.welcome_error = Some(err.to_string());
+                    cx.notify();
                 }
                 tracing::warn!(error = %err, path = %path.display(), "failed to open repository");
-                return false;
+                return;
             }
         };
-
         self.welcome_error = None;
-
-        if let Some(existing_ix) = self
+        if let Some(ix) = self
             .tabs
             .iter()
             .position(|t| t.read(cx).handle.workdir == opened.handle.workdir)
         {
             if activate {
-                self.activate_tab(existing_ix, window, cx);
+                self.activate_tab(ix, window, cx);
             }
-            return true;
+            return;
+        }
+        if activate {
+            self.refresh_recent_repos(cx);
         }
 
         let (view_mode, ignore_ws, ctx_lines, placeholder) = {
@@ -1346,6 +1329,23 @@ impl GroveShell {
             )
             .detach();
         }
+        // Diff is a RenderOnce component, not a view in the dispatch tree.
+        // Its own notifications (pinning, highlighting, selection) must also
+        // invalidate the cached preview, but never another tab's preview.
+        for diff in [
+            session_ent.read(cx).diff_state.clone(),
+            session_ent.read(cx).changes.diff_state.clone(),
+        ] {
+            cx.observe(&diff, |shell, diff, cx| {
+                if shell.layout.diff_visible()
+                    && let Some(active) = shell.active_session()
+                    && shell.active_diff_entity(&active, cx) == diff
+                {
+                    shell.panels[3].update(cx, |_, cx| cx.notify());
+                }
+            })
+            .detach();
+        }
         self.observe_changes_diff(&session_ent, cx);
         self.tabs.push(session_ent.clone());
         let new_ix = self.tabs.len() - 1;
@@ -1354,10 +1354,12 @@ impl GroveShell {
         if activate {
             self.activate_tab(new_ix, window, cx);
         }
-        true
     }
 
     pub fn activate_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.active_tab_ix == Some(ix) && !self.showing_welcome {
+            return;
+        }
         if ix < self.tabs.len() {
             self.active_tab_ix = Some(ix);
             self.showing_welcome = false;
@@ -1375,6 +1377,7 @@ impl GroveShell {
         if ix >= self.tabs.len() || self.tabs[ix].read(cx).changes.writing {
             return;
         }
+        let closing_active = self.active_tab_ix == Some(ix);
         let removed = self.tabs.remove(ix);
         removed.update(cx, |s, _| {
             s.history_cancel.cancel();
@@ -1391,21 +1394,22 @@ impl GroveShell {
             self.showing_welcome = true;
             self.focus_handle.focus(window, cx);
         } else if let Some(cur) = self.active_tab_ix {
-            let next_ix = if cur >= self.tabs.len() {
-                self.tabs.len() - 1
-            } else if cur > ix {
+            self.active_tab_ix = Some(if cur > ix {
                 cur - 1
             } else {
-                cur
-            };
-            self.active_tab_ix = Some(next_ix);
+                cur.min(self.tabs.len() - 1)
+            });
         }
 
-        self.sync_shared_session(cx);
-        if self.shared.workspace_mode.get() == WorkspaceMode::Changes
-            && let Some(session) = self.active_session()
-        {
-            self.refresh_changes(session, window, cx);
+        if closing_active {
+            self.sync_shared_session(cx);
+            if self.shared.workspace_mode.get() == WorkspaceMode::Changes
+                && let Some(session) = self.active_session()
+            {
+                self.refresh_changes(session, window, cx);
+            }
+        } else if let Some(active) = self.active_tab_ix {
+            self.tab_scroll.scroll_to_item(active);
         }
         self.persist_session_tabs(cx);
         cx.notify();
@@ -1506,9 +1510,10 @@ impl GroveShell {
                 if !s.collapsed_sections.remove(&section) {
                     s.collapsed_sections.insert(section);
                 }
+                s.rebuild_sidebar();
                 cx.notify();
             });
-            self.notify_panels(cx);
+            self.panels[0].update(cx, |_, cx| cx.notify());
         }
     }
 
@@ -1770,7 +1775,14 @@ impl GroveShell {
             let entry = s.entries.get(ix)?;
             let oid = entry.commit.id;
             let parent = entry.commit.parents.first().copied();
-            let already_loaded = s.selected_commit_id == Some(oid) && s.commit_details.is_some();
+            let already_loaded = s.selected_commit_id == Some(oid)
+                && (s.loading_details
+                    || s.commit_details
+                        .as_ref()
+                        .is_some_and(|d| d.summary_info.id == oid));
+            if already_loaded && s.selected_commit_ix == Some(ix) {
+                return None;
+            }
             s.selected_commit_ix = Some(ix);
             s.selected_commit_id = Some(oid);
             if !already_loaded {
@@ -1825,7 +1837,7 @@ impl GroveShell {
                     if s.selected_commit_id == Some(commit_id) {
                         s.loading_details = false;
                         if let Ok(details) = job {
-                            s.commit_details = Some(details);
+                            s.set_commit_details(details);
                         }
                         cx.notify();
                     }
@@ -1902,13 +1914,16 @@ impl GroveShell {
         let Some(sess) = self.active_session() else {
             return;
         };
+        self.show_diff(window, cx);
+        if sess.read(cx).selected_file_path == path {
+            return;
+        }
         sess.update(cx, |s, cx| {
             s.selected_file_path = path;
             s.sync_diff_files(cx);
             cx.notify();
         });
-        self.show_diff(window, cx);
-        self.notify_panels(cx);
+        self.panels[2].update(cx, |_, cx| cx.notify());
     }
 
     pub fn select_commit_parent(
@@ -1922,7 +1937,12 @@ impl GroveShell {
         };
         let target = sess.update(cx, |s, cx| {
             let details = s.commit_details.as_ref()?;
-            let parent_oid = details.summary_info.parents.get(parent_ix).copied();
+            if s.selected_parent_ix == parent_ix
+                || Some(details.summary_info.id) != s.selected_commit_id
+            {
+                return None;
+            }
+            let parent_oid = Some(*details.summary_info.parents.get(parent_ix)?);
             s.selected_parent_ix = parent_ix;
             s.force_large_diff = false;
             cx.notify();
@@ -2008,13 +2028,14 @@ impl GroveShell {
         match self.shared.active_focus.get() {
             FocusArea::Sidebar => {
                 sess.update(cx, |s, cx| {
-                    let nav = s.sidebar_nav_items();
-                    if !nav.is_empty() {
-                        s.sidebar_cursor_ix = step.apply(s.sidebar_cursor_ix, nav.len());
-                        cx.notify();
-                    }
+                    s.sidebar_cursor_ix = step.apply(s.sidebar_cursor_ix, s.sidebar_nav.len());
+                    s.sidebar_scroll.scroll_to_item(
+                        s.sidebar_nav[s.sidebar_cursor_ix],
+                        ScrollStrategy::Nearest,
+                    );
+                    cx.notify();
                 });
-                self.notify_panels(cx);
+                self.panels[0].update(cx, |_, cx| cx.notify());
             }
             FocusArea::MainList => {
                 let next_ix = {
@@ -2045,6 +2066,18 @@ impl GroveShell {
                             .map(|ix| ix + 1)
                             .unwrap_or(0);
                         let next = step.apply(cur, total);
+                        if next != cur {
+                            // A distant row may have no measured height yet. Anchor by
+                            // index instead of estimating its offset from unmeasured rows.
+                            if s.inspector_scroll.bounds_for_item(next).is_some() {
+                                s.inspector_scroll.scroll_to_reveal_item(next);
+                            } else {
+                                s.inspector_scroll.scroll_to(gpui_kit::ListOffset {
+                                    item_ix: next,
+                                    offset_in_item: px(0.),
+                                });
+                            }
+                        }
                         if next == 0 {
                             Some(None)
                         } else {
@@ -2095,19 +2128,7 @@ impl GroveShell {
         }
         match self.shared.active_focus.get() {
             FocusArea::Sidebar => {
-                let nav_choice = {
-                    let s = sess.read(cx);
-                    let items = s.sidebar_nav_items();
-                    items.get(s.sidebar_cursor_ix).cloned()
-                };
-                if let Some(item) = nav_choice {
-                    let scope = match item {
-                        SidebarNavItem::AllCommits => GraphScopeMode::AllBranches,
-                        SidebarNavItem::CurrentBranch => GraphScopeMode::CurrentBranch,
-                        SidebarNavItem::Ref(full) => GraphScopeMode::Ref(full),
-                    };
-                    self.set_graph_scope(scope, window, cx);
-                }
+                self.set_graph_scope(sess.read(cx).sidebar_scope(), window, cx);
             }
             FocusArea::MainList => {
                 self.focus_area(FocusArea::BottomDiff, window, cx);
@@ -2123,10 +2144,16 @@ impl GroveShell {
         if self.active_session().is_none() {
             return;
         }
-        self.shared.active_focus.set(area);
-        self.layout.reveal(area, self.shared.workspace_mode.get());
         let idx = usize::from(area.number() - 1);
         let handle = self.panels[idx].read(cx).focus_handle(cx);
+        if self.shared.active_focus.get() == area
+            && handle.is_focused(window)
+            && handle.is_rendered(window)
+        {
+            return;
+        }
+        self.shared.active_focus.set(area);
+        self.layout.reveal(area, self.shared.workspace_mode.get());
         handle.focus(window, cx);
         self.notify_panels(cx);
         cx.notify();
@@ -2138,6 +2165,9 @@ impl GroveShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.showing_welcome && self.shared.workspace_mode.get() == mode {
+            return;
+        }
         if self.showing_welcome && !self.tabs.is_empty() {
             self.showing_welcome = false;
             self.sync_shared_session(cx);
@@ -2146,6 +2176,7 @@ impl GroveShell {
             self.shared.workspace_mode.set(mode);
             self.layout.output = false;
             self.notify_panels(cx);
+            cx.notify();
         }
         match mode {
             WorkspaceMode::History => self.focus_area(FocusArea::MainList, window, cx),
@@ -2214,7 +2245,6 @@ impl Render for GroveShell {
         let state = AppState::global(cx);
         let theme = state.active_theme.clone();
         let i18n = state.i18n.clone();
-        let recent_repos = state.recent_repos.clone();
         let is_welcome = self.showing_welcome || self.tabs.is_empty();
         let title_bar = self.window_toolbar(window, cx);
         let status_bar = self.footer(cx);
@@ -2244,7 +2274,7 @@ impl Render for GroveShell {
                 .w_full()
                 .overflow_hidden()
                 .child(render_welcome_screen(
-                    &recent_repos,
+                    &AppState::global(cx).recent_repos,
                     self.welcome_cursor_ix,
                     self.welcome_error.as_deref(),
                     &i18n,
@@ -2469,7 +2499,6 @@ impl Render for GroveShell {
                         }
                         state.set_mode(next, cx);
                     });
-                    this.notify_panels(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleIgnoreWhitespace, window, cx| {

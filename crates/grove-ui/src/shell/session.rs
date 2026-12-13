@@ -31,12 +31,27 @@ pub enum RefSection {
     Tags,
 }
 
-/// Selectable scope item in the History sidebar for keyboard navigation (`FR-KBD-01`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SidebarNavItem {
-    AllCommits,
-    CurrentBranch,
-    Ref(String),
+impl RefSection {
+    pub(super) fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::LocalBranches => ("local", "sidebar.section.local_branches"),
+            Self::Remotes => ("remote", "sidebar.section.remotes"),
+            Self::Tags => ("tags", "sidebar.section.tags"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum SidebarRow {
+    All,
+    Current,
+    Header(RefSection, usize),
+    Empty,
+    Ref {
+        section: RefSection,
+        index: usize,
+        ordinal: usize,
+    },
 }
 
 /// One rendered entry in the Commit Graph virtual list.
@@ -67,6 +82,9 @@ pub struct RepoTabSession {
     pub ref_filter_query: String,
     pub ref_filter_input: Entity<InputState>,
     pub sidebar_cursor_ix: usize,
+    pub(super) sidebar_rows: Vec<SidebarRow>,
+    pub(super) sidebar_nav: Vec<usize>,
+    pub(super) sidebar_scroll: gpui_kit::UniformListScrollHandle,
     pub entries: Vec<CommitListEntry>,
     pub oid_to_index: HashMap<CommitId, usize>,
     row_sizes_cache: RefCell<RowSizeCache>,
@@ -77,7 +95,9 @@ pub struct RepoTabSession {
     pub selected_commit_ix: Option<usize>,
     pub selected_commit_id: Option<CommitId>,
     pub selected_parent_ix: usize,
-    pub commit_details: Option<CommitDetails>,
+    pub commit_details: Option<Rc<CommitDetails>>,
+    pub(super) inspector_scroll: gpui_kit::ListState,
+    pub(super) file_totals: (u32, u32),
     pub loading_details: bool,
     /// `None` displays all changed files in the commit; `Some(path)` scopes to one file.
     pub selected_file_path: Option<String>,
@@ -189,6 +209,9 @@ impl RepoTabSession {
                 if this.ref_filter_query != next {
                     this.ref_filter_query = next;
                     this.sidebar_cursor_ix = 0;
+                    this.rebuild_sidebar();
+                    this.sidebar_scroll
+                        .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
                     cx.notify();
                 }
             }
@@ -218,7 +241,7 @@ impl RepoTabSession {
             .as_deref()
             .and_then(|hex| hex.parse::<CommitId>().ok());
 
-        Self {
+        let mut session = Self {
             watch: Default::default(),
             changes: ChangesState {
                 snapshot: None,
@@ -262,6 +285,9 @@ impl RepoTabSession {
             ref_filter_query: String::new(),
             ref_filter_input,
             sidebar_cursor_ix: 0,
+            sidebar_rows: Vec::new(),
+            sidebar_nav: Vec::new(),
+            sidebar_scroll: gpui_kit::UniformListScrollHandle::new(),
             entries: Vec::new(),
             oid_to_index: HashMap::new(),
             row_sizes_cache: RefCell::new((0, 0, Rc::new(Vec::new()))),
@@ -273,6 +299,8 @@ impl RepoTabSession {
             selected_commit_id: initial_commit,
             selected_parent_ix: 0,
             commit_details: None,
+            inspector_scroll: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(24.)),
+            file_totals: (0, 0),
             loading_details: false,
             selected_file_path: None,
             current_diff: None,
@@ -285,7 +313,9 @@ impl RepoTabSession {
             details_task: None,
             diff_task: None,
             _input_sub: input_sub,
-        }
+        };
+        session.rebuild_sidebar();
+        session
     }
 
     /// Return cached item sizes for `v_virtual_list`, rebuilding only when row count or density changes.
@@ -302,6 +332,7 @@ impl RepoTabSession {
     }
 
     pub fn rebuild_ref_map(&mut self) {
+        self.rebuild_sidebar();
         self.refs_by_oid.clear();
         for r in &self.refs {
             self.refs_by_oid
@@ -311,11 +342,10 @@ impl RepoTabSession {
         }
     }
 
-    pub fn filtered_refs_by_section(&self) -> (Vec<Ref>, Vec<Ref>, Vec<Ref>) {
-        let mut locals = Vec::new();
-        let mut remotes = Vec::new();
-        let mut tags = Vec::new();
-
+    /// Cache row indices, not copies of refs. Headers and empty states scroll
+    /// alongside branches, but never participate in keyboard selection.
+    pub(super) fn rebuild_sidebar(&mut self) {
+        let mut groups = [Vec::new(), Vec::new(), Vec::new()];
         let matched_indices: Option<HashSet<usize>> = if self.ref_filter_query.is_empty() {
             None
         } else {
@@ -332,35 +362,54 @@ impl RepoTabSession {
                 continue;
             }
             match r.kind {
-                RefKind::LocalBranch => locals.push(r.clone()),
-                RefKind::RemoteBranch => remotes.push(r.clone()),
-                RefKind::Tag => tags.push(r.clone()),
+                RefKind::LocalBranch => groups[0].push(ix),
+                RefKind::RemoteBranch => groups[1].push(ix),
+                RefKind::Tag => groups[2].push(ix),
                 RefKind::Head | RefKind::Other => {}
             }
         }
-
-        (locals, remotes, tags)
+        self.sidebar_rows.clear();
+        self.sidebar_rows
+            .extend([SidebarRow::All, SidebarRow::Current]);
+        self.sidebar_nav.clear();
+        self.sidebar_nav.extend([0, 1]);
+        for (section, indices) in [
+            RefSection::LocalBranches,
+            RefSection::Remotes,
+            RefSection::Tags,
+        ]
+        .into_iter()
+        .zip(groups)
+        {
+            self.sidebar_rows
+                .push(SidebarRow::Header(section, indices.len()));
+            if self.collapsed_sections.contains(&section) {
+                continue;
+            }
+            if indices.is_empty() && !self.ref_filter_query.is_empty() {
+                self.sidebar_rows.push(SidebarRow::Empty);
+            }
+            for (ordinal, index) in indices.into_iter().enumerate() {
+                self.sidebar_nav.push(self.sidebar_rows.len());
+                self.sidebar_rows.push(SidebarRow::Ref {
+                    section,
+                    index,
+                    ordinal,
+                });
+            }
+        }
+        self.sidebar_cursor_ix = self.sidebar_cursor_ix.min(self.sidebar_nav.len() - 1);
     }
 
-    pub fn sidebar_nav_items(&self) -> Vec<SidebarNavItem> {
-        let (locals, remotes, tags) = self.filtered_refs_by_section();
-        let mut items = vec![SidebarNavItem::AllCommits, SidebarNavItem::CurrentBranch];
-        if !self.collapsed_sections.contains(&RefSection::LocalBranches) {
-            for r in locals {
-                items.push(SidebarNavItem::Ref(r.full_name));
+    pub(super) fn sidebar_scope(&self) -> GraphScopeMode {
+        match self.sidebar_rows[self.sidebar_nav[self.sidebar_cursor_ix]] {
+            SidebarRow::All => GraphScopeMode::AllBranches,
+            SidebarRow::Current => GraphScopeMode::CurrentBranch,
+            SidebarRow::Ref { index, .. } => {
+                GraphScopeMode::Ref(self.refs[index].full_name.clone())
             }
+            _ => unreachable!("sidebar navigation only includes selectable rows"),
         }
-        if !self.collapsed_sections.contains(&RefSection::Remotes) {
-            for r in remotes {
-                items.push(SidebarNavItem::Ref(r.full_name));
-            }
-        }
-        if !self.collapsed_sections.contains(&RefSection::Tags) {
-            for r in tags {
-                items.push(SidebarNavItem::Ref(r.full_name));
-            }
-        }
-        items
     }
 
     pub fn sync_ui_state_fields(&mut self) {
@@ -396,6 +445,16 @@ impl RepoTabSession {
             return format!("HEAD ({})", oid.short_hex());
         }
         "unborn HEAD".to_string()
+    }
+
+    pub(super) fn set_commit_details(&mut self, details: CommitDetails) {
+        self.file_totals = details
+            .files
+            .iter()
+            .fold((0, 0), |(a, d), f| (a + f.additions, d + f.deletions));
+        // One variable-height summary item, then one item per changed file.
+        self.inspector_scroll.reset(1 + details.files.len());
+        self.commit_details = Some(Rc::new(details));
     }
 
     pub fn sync_diff_files(&mut self, cx: &mut Context<Self>) {

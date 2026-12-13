@@ -110,13 +110,7 @@ fn windows_are_reused_until_closed(cx: &mut TestAppContext) {
     assert!(!cx.windows().contains(&settings));
 }
 
-#[gpui_kit::test]
-fn changes_window(cx: &mut TestAppContext) {
-    let bridge = Arc::new(Bridge::default());
-    let (tx, rx) = std::sync::mpsc::channel();
-    bridge.1.set(tx).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+fn demo_repo(root: &std::path::Path) -> (PathBuf, impl Fn(&[&str]) -> String + use<>) {
     let repo = root.join("demo");
     assert!(
         Command::new("git")
@@ -127,9 +121,10 @@ fn changes_window(cx: &mut TestAppContext) {
             .unwrap()
             .success()
     );
-    let git = |args: &[&str]| {
+    let cwd = repo.clone();
+    let git = move |args: &[&str]| {
         let out = Command::new("git")
-            .current_dir(&repo)
+            .current_dir(&cwd)
             .args(args)
             .output()
             .unwrap();
@@ -144,6 +139,171 @@ fn changes_window(cx: &mut TestAppContext) {
     ] {
         git(&["config", key, value]);
     }
+    (repo, git)
+}
+
+#[gpui_kit::test]
+fn repeated_selections_preserve_the_active_view(cx: &mut TestAppContext) {
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (repo, git) = demo_repo(root);
+    for i in 0..80 {
+        fs::write(repo.join(format!("file-{i:02}")), "content").unwrap();
+    }
+    git(&["add", "."]);
+    git(&["commit", "-qm", "Many files"]);
+    git(&["branch", "another"]);
+    fs::write(repo.join("untracked"), "new").unwrap();
+    init_app(cx, root, bridge.clone(), Some(repo.clone()));
+    let mut shell = None;
+    let handle = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        shell = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    let shell = shell.unwrap();
+    cx.run_until_parked();
+    let session = cx.read(|cx| shell.read(cx).active_session().unwrap());
+    let notifications = Rc::new(RefCell::new(Vec::new()));
+    let _observers = cx.update(|cx| {
+        shell
+            .read(cx)
+            .panels
+            .clone()
+            .iter()
+            .map(|panel| {
+                let calls = notifications.clone();
+                cx.observe(panel, move |panel, cx| {
+                    calls.borrow_mut().push(panel.read(cx).area);
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(session.read(cx).inspector_scroll.item_count(), 81);
+        assert_eq!(session.read(cx).file_totals, (80, 0));
+        assert_eq!(session.read(cx).sidebar_nav.len(), 4);
+        w.click(("repo-tab", 0usize), cx);
+        w.click("sidebar-ws-history", cx);
+        w.click(("commit-row", 0usize), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    // GPUI clears text selection on mouse down, even outside the diff.
+    // No other panel should be invalidated by clicking an active target.
+    assert!(
+        notifications
+            .take()
+            .iter()
+            .all(|area| *area == FocusArea::BottomDiff)
+    );
+    cx.update_window(handle.into(), |_, w, cx| {
+        shell.update(cx, |s, cx| {
+            s.select_commit_index(0, false, w, cx);
+            s.set_workspace_mode(WorkspaceMode::History, w, cx);
+            s.open_repository_path(session.read(cx).handle.workdir.clone(), w, cx);
+            s.select_changed_file(None, w, cx);
+            s.cycle_tab(1, w, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(notifications.borrow().is_empty());
+    // Only the currently displayed diff can invalidate the cached panel.
+    cx.update(|cx| {
+        session
+            .read(cx)
+            .changes
+            .diff_state
+            .clone()
+            .update(cx, |_, cx| cx.notify())
+    });
+    assert!(notifications.borrow().is_empty());
+    cx.update(|cx| {
+        session
+            .read(cx)
+            .diff_state
+            .clone()
+            .update(cx, |_, cx| cx.notify())
+    });
+    assert_eq!(notifications.take(), [FocusArea::BottomDiff]);
+    cx.update_window(handle.into(), |_, w, cx| {
+        shell.update(cx, |s, cx| {
+            s.toggle_ref_section(RefSection::LocalBranches, cx);
+            assert_eq!(session.read(cx).sidebar_nav.len(), 2);
+            s.focus_area(FocusArea::RightPane, w, cx);
+            s.move_focused_selection(ListStep::Last, w, cx);
+        });
+        w.render_frame(cx);
+        assert_eq!(
+            session.read(cx).selected_file_path.as_deref(),
+            Some("file-79")
+        );
+        w.click(("inspector-file-row", 79usize), cx);
+        assert!(session.read(cx).selected_file_path.is_none());
+        shell.update(cx, |s, cx| s.toggle_panel(FocusArea::BottomDiff, w, cx));
+        w.render_frame(cx);
+        let diff = shell.read(cx).panels[3].read(cx).focus_handle.clone();
+        assert!(!diff.is_rendered(w));
+        shell.update(cx, |s, cx| s.select_changed_file(None, w, cx));
+        w.render_frame(cx);
+        assert!(diff.is_rendered(w));
+        w.click("sidebar-ws-changes", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(notifications.take().contains(&FocusArea::MainList));
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(session.read(cx).changes.selected, Some(0));
+        w.click(("repo-tab", 0usize), cx);
+        w.click("sidebar-ws-changes", cx);
+        assert!(session.read(cx).changes.status_task.is_none());
+        assert!(session.read(cx).changes.diff_task.is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        notifications
+            .take()
+            .iter()
+            .all(|area| *area == FocusArea::BottomDiff)
+    );
+    cx.update_window(handle.into(), |_, w, cx| {
+        shell.update(cx, |s, cx| {
+            s.activate_tab(0, w, cx);
+            s.set_workspace_mode(WorkspaceMode::Changes, w, cx);
+            s.select_change(0, w, cx);
+        });
+        assert!(session.read(cx).changes.status_task.is_none());
+        assert!(session.read(cx).changes.diff_task.is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(notifications.borrow().is_empty());
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.press("cmd-shift-o", cx);
+        w.render_frame(cx);
+        assert!(shell.read(cx).showing_welcome);
+        w.click(("repo-tab", 0usize), cx);
+        assert_eq!(shell.read(cx).active_session(), Some(session.clone()));
+        shell.update(cx, |s, cx| s.close_tab(0, w, cx));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn changes_window(cx: &mut TestAppContext) {
+    let bridge = Arc::new(Bridge::default());
+    let (tx, rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (repo, git) = demo_repo(root);
     fs::create_dir(repo.join("shell")).unwrap();
     for (name, source) in [
         ("shell/watch.rs", include_str!("watch.rs")),

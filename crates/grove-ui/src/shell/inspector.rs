@@ -3,13 +3,14 @@
 use std::rc::Rc;
 
 use crate::widgets::{button, file_badge, heading, icon_button, metadata, toolbar};
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
-    App, ClipboardItem, Div, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, ClipboardItem, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use grove_core::I18n;
 use grove_core::model::{ChangedFile, CommitDetails, CommitId};
@@ -56,29 +57,10 @@ pub fn render_inspector_pane(
         );
     };
 
-    render_commit_details(details, session, row_height, i18n, theme, callbacks)
-}
-
-fn render_commit_details(
-    details: &CommitDetails,
-    session: &RepoTabSession,
-    row_height: f32,
-    i18n: &I18n,
-    theme: &Theme,
-    callbacks: InspectorCallbacks,
-) -> Div {
-    let selected_parent_ix = session.selected_parent_ix;
-    let selected_file_path = session.selected_file_path.as_deref();
     let summary = &details.summary_info;
     let full_sha = summary.id.to_hex();
 
     let sha_for_copy = full_sha.clone();
-    let now_secs = now_unix_seconds();
-
-    let author_rel = format_relative_seconds(summary.author_time, now_secs);
-    let author_utc = format_utc_timestamp(summary.author_time);
-    let committer_utc = format_utc_timestamp(summary.committer_time);
-
     let copy_btn = icon_button(
         "inspector-copy-sha",
         IconName::Copy,
@@ -88,6 +70,81 @@ fn render_commit_details(
         cx.write_to_clipboard(ClipboardItem::new_string(sha_for_copy.clone()));
     });
 
+    let header = toolbar(theme)
+        .child(
+            h_flex()
+                .flex_1()
+                .child(super::avatars::AvatarStack::new(
+                    summary,
+                    &session.remote_host,
+                ))
+                .child(heading(theme).child("Commit")),
+        )
+        .child(
+            metadata(theme)
+                .font_family(theme.typography.mono_font_family.clone())
+                .child(full_sha[..12].to_owned()),
+        )
+        .child(copy_btn);
+    // Keep the message and file rows in a single scroll surface. GPUI can
+    // request an item more than once while measuring a variable-height list.
+    let selected_parent = session.selected_parent_ix;
+    let selected_file = session.selected_file_path.clone();
+    let totals = session.file_totals;
+    let details = details.clone();
+    let theme = theme.clone();
+    let i18n = i18n.clone();
+    let content = gpui_kit::list(session.inspector_scroll.clone(), move |ix, _, _| {
+        if ix == 0 {
+            return render_summary(
+                &details,
+                selected_parent,
+                selected_file.is_none(),
+                totals,
+                &i18n,
+                &theme,
+                &callbacks,
+            )
+            .into_any_element();
+        }
+        let file = &details.files[ix - 1];
+        let selected = selected_file.as_ref() == Some(&file.path);
+        let path = file.path.clone();
+        let on_select = callbacks.on_select_file.clone();
+        div()
+            .w_full()
+            .pb(px(2.))
+            .child(render_changed_file_row(
+                ix - 1,
+                file,
+                selected,
+                row_height,
+                &theme,
+                move |window, cx| on_select((!selected).then(|| path.clone()), window, cx),
+            ))
+            .into_any_element()
+    })
+    .w_full()
+    .flex_1()
+    .min_h_0()
+    .p(px(14.));
+    v_flex().size_full().child(header).child(content)
+}
+
+fn render_summary(
+    details: &CommitDetails,
+    selected_parent_ix: usize,
+    all_selected: bool,
+    (total_adds, total_dels): (u32, u32),
+    i18n: &I18n,
+    theme: &Theme,
+    callbacks: &InspectorCallbacks,
+) -> Div {
+    let summary = &details.summary_info;
+    let now_secs = now_unix_seconds();
+    let author_rel = format_relative_seconds(summary.author_time, now_secs);
+    let author_utc = format_utc_timestamp(summary.author_time);
+    let committer_utc = format_utc_timestamp(summary.committer_time);
     let mut parents_row = h_flex().items_center().gap(px(6.0)).flex_wrap();
     if summary.parents.is_empty() {
         parents_row = parents_row.child(
@@ -152,22 +209,6 @@ fn render_commit_details(
     let show_separate_committer = details.committer_name != summary.author_name
         || details.committer_email != summary.author_email;
 
-    let header = toolbar(theme)
-        .child(
-            h_flex()
-                .flex_1()
-                .child(super::avatars::AvatarStack::new(
-                    summary,
-                    &session.remote_host,
-                ))
-                .child(heading(theme).child("Commit")),
-        )
-        .child(
-            metadata(theme)
-                .font_family(theme.typography.mono_font_family.clone())
-                .child(full_sha[..12].to_owned()),
-        )
-        .child(copy_btn);
     let mut meta_card = v_flex().w_full().gap(px(8.)).child(render_meta_row(
         i18n.t("inspector.author"),
         &format!(
@@ -221,11 +262,7 @@ fn render_commit_details(
     }
 
     // Changed files header + list
-    let total_adds: u32 = details.files.iter().map(|f| f.additions).sum();
-    let total_dels: u32 = details.files.iter().map(|f| f.deletions).sum();
     let on_select_all = callbacks.on_select_file.clone();
-    let all_selected = selected_file_path.is_none();
-
     let files_header = h_flex()
         .w_full()
         .items_center()
@@ -274,57 +311,23 @@ fn render_commit_details(
             })
         });
 
-    let mut files_list = v_flex().w_full().gap(px(2.0));
-    if details.files.is_empty() {
-        files_list = files_list.child(
+    let mut content = v_flex()
+        .w_full()
+        .gap(px(12.))
+        .pb(px(12.))
+        .child(message_card)
+        .child(meta_card)
+        .child(
             div()
-                .py(px(8.0))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_tertiary))
-                .child(SharedString::from(i18n.t("inspector.no_files").to_string())),
-        );
-    } else {
-        for (ix, file) in details.files.iter().enumerate() {
-            let is_selected = selected_file_path == Some(file.path.as_str());
-            let path_clone = file.path.clone();
-            let on_select = callbacks.on_select_file.clone();
-            files_list = files_list.child(render_changed_file_row(
-                ix,
-                file,
-                is_selected,
-                row_height,
-                theme,
-                move |window, cx| {
-                    if is_selected {
-                        on_select(None, window, cx);
-                    } else {
-                        on_select(Some(path_clone.clone()), window, cx);
-                    }
-                },
-            ));
-        }
+                .h(px(1.))
+                .w_full()
+                .bg(to_hsla(theme.colors.border_default)),
+        )
+        .child(files_header);
+    if details.files.is_empty() {
+        content = content.child(metadata(theme).child(i18n.t("inspector.no_files").to_owned()));
     }
-
-    v_flex().size_full().child(header).child(
-        v_flex()
-            .id("inspector-scroll-container")
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(14.))
-            .gap(px(12.))
-            .child(message_card.flex_shrink_0())
-            .child(meta_card.flex_shrink_0())
-            .child(
-                div()
-                    .h(px(1.))
-                    .w_full()
-                    .bg(to_hsla(theme.colors.border_default)),
-            )
-            .child(files_header)
-            .child(files_list),
-    )
+    content
 }
 
 fn render_meta_row(label: &str, value: &str, theme: &Theme) -> Div {
@@ -357,7 +360,7 @@ fn render_changed_file_row(
     row_height: f32,
     theme: &Theme,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
-) -> gpui_kit::Stateful<Div> {
+) -> impl gpui_kit::IntoElement {
     let display_path = if let Some(old) = &file.old_path
         && old != &file.path
     {
@@ -374,6 +377,7 @@ fn render_changed_file_row(
 
     h_flex()
         .id(("inspector-file-row", ix))
+        .test_support()
         .role(gpui_kit::Role::Button)
         .aria_label(display_path.clone())
         .aria_selected(is_selected)
