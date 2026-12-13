@@ -739,14 +739,14 @@ fn integration_window(cx: &mut TestAppContext) {
     let (repo, git) = demo_repo(dir.path());
     git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
     let file = repo.join("sample");
-    fs::write(&file, "base\n").unwrap();
+    fs::write(&file, "base\n1\n2\n3\n4\n5\n6\n7\n8\nold\n").unwrap();
     git(&["add", "sample"]);
     git(&["commit", "-qm", "base"]);
     git(&["switch", "-c", "topic"]);
-    fs::write(&file, "incoming\n").unwrap();
+    fs::write(&file, "incoming\n1\n2\n3\n4\n5\n6\n7\n8\nright end\n").unwrap();
     git(&["commit", "-qam", "topic"]);
     git(&["switch", "main"]);
-    fs::write(&file, "current\n").unwrap();
+    fs::write(&file, "current\n1\n2\n3\n4\n5\n6\n7\n8\nleft end\n").unwrap();
     git(&["commit", "-qam", "main"]);
     let before = git(&["rev-parse", "HEAD"]);
     let bridge = Arc::new(Bridge::default());
@@ -787,7 +787,10 @@ fn integration_window(cx: &mut TestAppContext) {
         }
         cx.read(|cx| assert!(session.read(cx).progress.is_none()));
         assert_eq!(git(&["rev-parse", "HEAD"]), before);
-        assert_eq!(fs::read_to_string(&file).unwrap(), "current\n");
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "current\n1\n2\n3\n4\n5\n6\n7\n8\nleft end\n"
+        );
         click(cx, "sidebar-ws-history");
     }
 
@@ -802,6 +805,10 @@ fn integration_window(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     for id in [
+        "merge-base",
+        "merge-base",
+        "next-conflict",
+        "take-reverse",
         "take-left",
         "undo-choice",
         "take-right",
@@ -811,9 +818,15 @@ fn integration_window(cx: &mut TestAppContext) {
     ] {
         click(cx, id);
     }
-    assert_eq!(git(&["show", ":sample"]), "current\nincoming\n");
+    assert_eq!(
+        git(&["show", ":sample"]),
+        "current\nincoming\n1\n2\n3\n4\n5\n6\n7\n8\nright end\nleft end\n"
+    );
     click(cx, "op-continue");
-    assert_eq!(git(&["show", "HEAD:sample"]), "current\nincoming\n");
+    assert_eq!(
+        git(&["show", "HEAD:sample"]),
+        "current\nincoming\n1\n2\n3\n4\n5\n6\n7\n8\nright end\nleft end\n"
+    );
     assert_eq!(
         git(&["rev-list", "--parents", "-1", "HEAD"])
             .split_whitespace()

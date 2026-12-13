@@ -16,59 +16,89 @@ pub enum Choice {
     Left,
     Right,
     Both,
+    RightFirst,
+    Neither,
 }
 
 pub fn has_markers(text: &str) -> bool {
-    text.lines()
-        .any(|l| l.starts_with("<<<<<<<") || l.starts_with(">>>>>>>") || l == "=======")
+    text.lines().any(|l| {
+        l.starts_with("|||||||")
+            || l.starts_with("<<<<<<<")
+            || l.starts_with(">>>>>>>")
+            || l == "======="
+    })
 }
 
-/// Replace one block, retaining diff3 context outside the chosen range and
-/// preserving terminators (including CRLF) in the selected side.
+/// Offsets always refer to the current editable result, never stale stage blobs.
+pub fn starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    text.match_indices("<<<<<<< ")
+        .filter_map(|(i, _)| (i == 0 || text.as_bytes()[i - 1] == b'\n').then_some(i))
+}
+
 pub fn accept(text: &str, choice: Choice) -> Option<String> {
-    let mut lines = text.split_inclusive('\n');
-    let mut out = String::new();
-    loop {
-        let line = lines.next()?;
-        if line.starts_with("<<<<<<< ") {
-            break;
-        }
-        out.push_str(line);
-    }
-    let mut base = false;
-    loop {
+    accept_at(text, 0, choice)
+}
+
+/// Replace only the requested block. Do not guess when the user has edited
+/// part of a marker or when the selected block contains nested markers.
+pub fn accept_at(text: &str, index: usize, choice: Choice) -> Option<String> {
+    let start = starts(text).nth(index)?;
+    let mut lines = text[start..].split_inclusive('\n');
+    let mut pos = start + lines.next()?.len();
+    let left_start = pos;
+    let mut ancestor = None;
+    let left = loop {
         let line = lines.next()?;
         if line.trim_end_matches(['\r', '\n']) == "=======" {
-            break;
+            let end = ancestor.unwrap_or(pos);
+            pos += line.len();
+            break &text[left_start..end];
         }
         if line.starts_with("||||||| ") {
-            base = true;
-        }
-        if has_markers(line) {
+            if ancestor.replace(pos).is_some() {
+                return None;
+            }
+        } else if has_markers(line) {
             return None;
         }
-        if !base && !matches!(choice, Choice::Right) {
-            out.push_str(line);
-        }
-    }
-    loop {
+        pos += line.len();
+    };
+    let right_start = pos;
+    let right = loop {
         let line = lines.next()?;
         if line.starts_with(">>>>>>> ") {
-            break;
+            let end = pos;
+            pos += line.len();
+            break &text[right_start..end];
         }
         if has_markers(line) {
             return None;
         }
-        if !matches!(choice, Choice::Left) {
-            out.push_str(line);
-        }
-    }
-    out.extend(lines);
-    Some(out)
+        pos += line.len();
+    };
+    let sides = match choice {
+        Choice::Left => [left, ""],
+        Choice::Right => [right, ""],
+        Choice::Both => [left, right],
+        Choice::RightFirst => [right, left],
+        Choice::Neither => ["", ""],
+    };
+    Some([&text[..start], sides[0], sides[1], &text[pos..]].concat())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn out_of_order_and_unicode() {
+        let block = "<<<<<<< HEAD\n左\n=======\n右\n>>>>>>> other\n";
+        let text = format!("开头\n{block}手写\n{block}end");
+        let second = accept_at(&text, 1, Choice::RightFirst).unwrap();
+        assert_eq!(
+            accept_at(&second, 0, Choice::Neither).unwrap(),
+            "开头\n手写\n右\n左\nend"
+        );
+        assert!(accept_at(&second, 1, Choice::Both).is_none());
+    }
     #[test]
     fn accepts_each_block_without_erasing_other_edits() {
         let block = "<<<<<<< HEAD\r\na\r\n||||||| base\r\nold\r\n=======\r\nb\r\n>>>>>>> topic\r\n";
