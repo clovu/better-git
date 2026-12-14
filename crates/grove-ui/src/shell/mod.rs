@@ -5,6 +5,7 @@ mod branches;
 mod changes;
 mod composer;
 pub mod diff_pane;
+mod file_menu;
 mod file_tree;
 pub mod graph_canvas;
 pub mod inspector;

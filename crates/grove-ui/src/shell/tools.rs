@@ -9,13 +9,23 @@ use gpui_kit::component::{
 use gpui_kit::{AppContext as _, Context, ParentElement as _, Styled as _, Window, px};
 use grove_core::model::ChangeGroup;
 
-fn append_rules(mut text: String, paths: &[String]) -> Result<String, String> {
+#[derive(Clone)]
+pub(super) enum IgnoreRule {
+    Literal(String),
+    Extension(String),
+}
+
+fn append_rules(mut text: String, paths: &[IgnoreRule]) -> Result<String, String> {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    for path in paths {
+    for input in paths {
+        let (prefix, path) = match input {
+            IgnoreRule::Literal(path) => ("/", path),
+            IgnoreRule::Extension(ext) => ("*.", ext),
+        };
         if path.contains(['\r', '\n', '\0']) {
             return Err("Cannot encode a multiline filename in .gitignore".into());
         }
-        let mut rule = String::from("/");
+        let mut rule = String::from(prefix);
         for c in path.chars() {
             if matches!(c, '*' | '?' | '[' | ']' | '\\' | ' ') {
                 rule.push('\\');
@@ -48,7 +58,22 @@ impl GroveShell {
             if files.is_empty() || files.iter().any(|f| f.group != ChangeGroup::Untracked) {
                 return;
             }
-            paths.extend(files.into_iter().map(|f| f.path));
+            paths.extend(files.into_iter().map(|f| IgnoreRule::Literal(f.path)));
+        }
+        self.edit_ignore_rules(paths, window, cx);
+    }
+
+    pub(super) fn edit_ignore_rules(
+        &mut self,
+        paths: Vec<IgnoreRule>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.active_session() else {
+            return;
+        };
+        if session.read(cx).changes.writing {
+            return;
         }
         let service = AppState::global(cx).changes_service.clone();
         let repo = session.read(cx).handle.clone();
@@ -201,10 +226,20 @@ mod tests {
     use super::*;
     #[test]
     fn ignore_paths_are_literal_root_relative_and_idempotent() {
-        let paths = vec!["!a/b*?[1] ".into()];
+        let paths = vec![IgnoreRule::Literal("!a/b*?[1] ".into())];
         let text = append_rules("# note\r\nfoo".into(), &paths).unwrap();
         assert_eq!(text, "# note\r\nfoo\r\n/!a/b\\*\\?\\[1\\]\\ \r\n");
         assert_eq!(append_rules(text.clone(), &paths).unwrap(), text);
-        assert!(append_rules(String::new(), &["a\nb".into()]).is_err());
+        assert!(append_rules(String::new(), &[IgnoreRule::Literal("a\nb".into())]).is_err());
+    }
+    #[test]
+    fn folder_and_extension_rules_escape_only_literal_characters() {
+        let rules = [
+            IgnoreRule::Literal("a/b [1]/".into()),
+            IgnoreRule::Extension("json".into()),
+            IgnoreRule::Extension("a*".into()),
+        ];
+        let text = append_rules("*.json\n".into(), &rules).unwrap();
+        assert_eq!(text, "*.json\n/a/b\\ \\[1\\]/\n*.a\\*\n");
     }
 }

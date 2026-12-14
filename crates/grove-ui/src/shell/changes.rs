@@ -275,7 +275,11 @@ pub(super) fn render_list(
         };
         let hover = to_hsla(theme.colors.bg_hover);
         let is_selected = state.selected == Some(ix) || state.marks.contains(&ix);
-        let context = shell.clone();
+        let context = shell.clone().map(|shell| super::file_menu::FileMenu {
+            shell,
+            root: session.handle.workdir.clone(),
+            path: change.path.clone(),
+        });
         let drag = FileDrag {
             root: session.handle.workdir.clone(),
             files: if is_selected {
@@ -364,8 +368,11 @@ pub(super) fn render_list(
             row
         };
         list = list.child(row.context_menu(move |menu, w, cx| {
-            if !is_selected && let Some(weak) = &context {
-                let _ = weak.update(cx, |shell, cx| shell.select_change(ix, w, cx));
+            let Some(target) = &context else { return menu };
+            if !is_selected {
+                let _ = target
+                    .shell
+                    .update(cx, |shell, cx| shell.select_change(ix, w, cx));
             }
             let menu = menu.menu(stage.clone(), Box::new(ToggleFileStaging));
             let menu = if group == ChangeGroup::Staged {
@@ -373,11 +380,12 @@ pub(super) fn render_list(
             } else {
                 menu.menu(discard.clone(), Box::new(DiscardFile))
             };
-            if group == ChangeGroup::Untracked {
+            let menu = if group == ChangeGroup::Untracked {
                 menu.menu(ignore.clone(), Box::new(IgnoreSelected))
             } else {
                 menu
-            }
+            };
+            target.append(menu, w, cx)
         }));
     }
     pane.child(list)
