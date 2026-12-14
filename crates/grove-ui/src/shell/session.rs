@@ -24,7 +24,7 @@ use grove_core::model::{
 use crate::util::fuzzy::fuzzy_filter;
 
 /// Collapsible sections in the History sidebar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RefSection {
     LocalBranches,
     Remotes,
@@ -85,7 +85,6 @@ pub struct RepoTabSession {
     pub remote_host: grove_core::model::RemoteHost,
     pub refs_by_oid: HashMap<CommitId, Vec<Ref>>,
     pub(super) folders: super::ref_tree::FolderState,
-    pub collapsed_sections: HashSet<RefSection>,
     pub filter: GraphFilter,
     pub ref_filter_query: String,
     pub ref_filter_input: Entity<InputState>,
@@ -216,11 +215,16 @@ impl RepoTabSession {
             if matches!(event, InputEvent::Change) {
                 let next = input.read(cx).value().trim().to_string();
                 if this.ref_filter_query != next {
+                    this.folders.reset_search();
                     this.ref_filter_query = next;
                     this.sidebar_cursor_ix = 0;
                     this.rebuild_sidebar();
-                    this.sidebar_scroll
-                        .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+                    if this.ref_filter_query.is_empty() {
+                        this.scroll_to_scope();
+                    } else {
+                        this.sidebar_scroll
+                            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+                    }
                     cx.notify();
                 }
             }
@@ -288,7 +292,6 @@ impl RepoTabSession {
             remote_host: Default::default(),
             refs_by_oid: HashMap::new(),
             folders: Default::default(),
-            collapsed_sections: HashSet::new(),
             filter: GraphFilter {
                 mode: initial_mode,
                 hide_remotes: false,
@@ -345,7 +348,7 @@ impl RepoTabSession {
     }
 
     pub fn rebuild_ref_map(&mut self) {
-        self.rebuild_sidebar();
+        self.sync_sidebar_selection(false);
         self.refs_by_oid.clear();
         for r in &self.refs {
             self.refs_by_oid
@@ -353,6 +356,34 @@ impl RepoTabSession {
                 .or_default()
                 .push(r.clone());
         }
+    }
+
+    pub(super) fn sync_sidebar_selection(&mut self, explicit: bool) {
+        let revealed = self
+            .folders
+            .sync_selection(&self.refs, &self.filter.mode, explicit);
+        self.rebuild_sidebar();
+        if (revealed || explicit) && self.ref_filter_query.is_empty() {
+            self.scroll_to_scope();
+        }
+    }
+
+    fn scroll_to_scope(&mut self) {
+        let target = self
+            .sidebar_nav
+            .iter()
+            .position(|&ix| match (&self.filter.mode, self.sidebar_rows[ix]) {
+                (GraphScopeMode::Ref(name), SidebarRow::Ref { index, .. }) => {
+                    self.refs[index].full_name == *name
+                }
+                (GraphScopeMode::CurrentBranch, SidebarRow::Current)
+                | (GraphScopeMode::AllBranches, SidebarRow::All) => true,
+                _ => false,
+            })
+            .unwrap_or(0);
+        self.sidebar_cursor_ix = target;
+        self.sidebar_scroll
+            .scroll_to_item(self.sidebar_nav[target], gpui_kit::ScrollStrategy::Nearest);
     }
 
     /// Cache row indices, not copies of refs. Headers and empty states scroll
@@ -396,7 +427,10 @@ impl RepoTabSession {
         {
             self.sidebar_rows
                 .push(SidebarRow::Header(section, indices.len()));
-            if self.collapsed_sections.contains(&section) {
+            if self
+                .folders
+                .section_closed(section, matched_indices.is_some())
+            {
                 continue;
             }
             if indices.is_empty() && !self.ref_filter_query.is_empty() {

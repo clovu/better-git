@@ -18,6 +18,7 @@ use sidebar::render_sidebar_panel;
 pub mod session;
 mod sync;
 mod tools;
+mod tree;
 mod watch;
 pub mod welcome;
 mod workspace;
@@ -1190,9 +1191,8 @@ impl GroveShell {
     pub fn toggle_ref_section(&mut self, section: RefSection, cx: &mut Context<Self>) {
         if let Some(sess) = self.active_session() {
             sess.update(cx, |s, cx| {
-                if !s.collapsed_sections.remove(&section) {
-                    s.collapsed_sections.insert(section);
-                }
+                s.folders
+                    .toggle_section(section, !s.ref_filter_query.is_empty());
                 s.rebuild_sidebar();
                 cx.notify();
             });
@@ -1213,18 +1213,20 @@ impl GroveShell {
             self.set_workspace_mode(WorkspaceMode::History, window, cx);
         }
         let changed = sess.update(cx, |s, _| {
-            if s.filter.mode != mode {
+            let changed = s.filter.mode != mode;
+            if changed {
                 s.marked_commits.clear();
                 s.filter.mode = mode;
-                true
-            } else {
-                false
             }
+            s.sync_sidebar_selection(true);
+            changed
         });
         if changed {
             self.persist_repo_ui_state(&sess, cx);
             self.start_history_load(sess, window, cx);
             self.notify_panels(cx);
+        } else {
+            self.panels[0].update(cx, |_, cx| cx.notify());
         }
     }
 

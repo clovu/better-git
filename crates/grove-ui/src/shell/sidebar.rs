@@ -100,7 +100,8 @@ fn render_sidebar_row(
             row.child(render_ref_header(
                 i18n.t(key),
                 section,
-                s.collapsed_sections.contains(&section),
+                s.folders
+                    .section_closed(section, !s.ref_filter_query.is_empty()),
                 count,
                 theme,
                 shell,
@@ -415,7 +416,7 @@ fn render_folder(
                 let _ = shell.update(cx, |shell, cx| {
                     if let Some(session) = shell.active_session() {
                         session.update(cx, |s, cx| {
-                            s.folders.toggle(section, path.clone());
+                            s.folders.toggle(section, &path);
                             s.rebuild_sidebar();
                             cx.notify();
                         });

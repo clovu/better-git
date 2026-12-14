@@ -602,6 +602,7 @@ fn branch_tree_window(cx: &mut TestAppContext) {
                 session.read(cx).ref_filter_query
             );
             match action {
+                "refresh" => w.press("cmd-r", cx),
                 "search" => {
                     filter.read(cx).focus_handle(cx).focus(w, cx);
                     w.render_frame(cx);
@@ -620,16 +621,21 @@ fn branch_tree_window(cx: &mut TestAppContext) {
         .unwrap();
         cx.run_until_parked();
     };
-    step(cx, 6, "ref-folder-local-origin");
+    step(cx, 3, "ref-sec-remote");
+    step(cx, 3, "ref-folder-remote-origin");
     step(cx, 4, "ref-refs/remotes/origin/tree");
     step(cx, 4, "search");
     step(cx, 3, "ref-refs/heads/origin/ui/colors");
     step(cx, 3, "clear");
-    step(cx, 4, "ref-folder-local-origin");
     step(cx, 6, "ref-folder-local-origin/ui");
+    step(cx, 4, "ref-sec-remote");
+    git(&["branch", "new/topic"]);
+    step(cx, 3, "refresh");
+    step(cx, 3, "ref-sec-remote");
     cx.read(|cx| {
         let s = session.read(cx);
         assert_eq!(s.sidebar_nav.len(), 4);
+        assert!(s.refs.iter().any(|r| r.short_name == "new/topic"));
         assert_eq!(
             s.filter.mode,
             GraphScopeMode::Ref("refs/heads/origin/ui/colors".into())
@@ -640,6 +646,10 @@ fn branch_tree_window(cx: &mut TestAppContext) {
                 .any(|r| r.upstream.as_deref() == Some("origin/tree"))
         );
     });
+    step(cx, 4, "search");
+    step(cx, 3, "ref-refs/heads/origin/ui/colors");
+    step(cx, 3, "clear");
+    cx.read(|cx| assert_eq!(session.read(cx).sidebar_nav.len(), 6));
     assert_eq!(git(&["symbolic-ref", "HEAD"]), head);
 }
 
@@ -730,6 +740,8 @@ fn branch_actions_window(cx: &mut TestAppContext) {
             Some(0)
         )
     });
+    click(cx, "ref-sec-remote");
+    click(cx, "ref-folder-remote-origin");
     action(
         cx,
         "branch-actions-refs/remotes/origin/remote-topic",
