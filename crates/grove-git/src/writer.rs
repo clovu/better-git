@@ -70,6 +70,30 @@ impl GitWriter for CliWriter {
                 return crate::integration::execute(repo, request, sink);
             }
             Operation::Branch(request) => return crate::branch::execute(repo, request, sink),
+            Operation::StashUnstaged(message) => {
+                let snap = Git2Reader.changes(repo)?;
+                if message.trim().is_empty()
+                    || message.contains('\0')
+                    || !snap.can_commit()
+                    || snap.base.head.is_none()
+                    || !snap.rows.iter().any(|f| f.group == ChangeGroup::Unstaged)
+                {
+                    return Err(Error::Unsupported { message: "Stashing requires a message, an existing commit and unstaged changes outside of an in-progress Git operation.".into() });
+                }
+                return run(
+                    repo,
+                    &[
+                        "stash",
+                        "push",
+                        "--keep-index",
+                        "--include-untracked",
+                        "--message",
+                        message,
+                    ],
+                    None,
+                    sink,
+                );
+            }
             Operation::ToggleStage(files) => {
                 let staged = files
                     .first()

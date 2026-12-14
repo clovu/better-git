@@ -137,6 +137,14 @@ impl ChangesState {
     /// group and path, following the path alone only when it moves groups.
     pub(super) fn apply_snapshot(&mut self, snapshot: ChangesSnapshot) -> bool {
         let rows = &snapshot.rows;
+        if let Some(group) = self.preview_group {
+            if rows.iter().any(|file| file.group == group) {
+                self.snapshot = Some(snapshot);
+                return true;
+            }
+            self.preview_group = None;
+            self.force_large = false;
+        }
         let old = self
             .selected
             .and_then(|ix| self.snapshot.as_ref()?.rows.get(ix));
@@ -180,6 +188,9 @@ impl ChangesState {
 
     /// Hidden rows must never be targets of stage, discard or range selection.
     pub(super) fn reconcile_selection(&mut self) -> bool {
+        if self.preview_group.is_some() {
+            return false;
+        }
         let visible = |ix: &usize| {
             self.snapshot
                 .as_ref()

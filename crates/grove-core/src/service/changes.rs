@@ -113,6 +113,26 @@ impl ChangesService {
         self.writer.execute(repo, &Operation::Commit(request), sink)
     }
 
+    pub fn preview_group(
+        &self,
+        repo: &RepoHandle,
+        group: crate::model::ChangeGroup,
+        context_lines: u32,
+        whitespace: WhitespaceMode,
+        force_large_files: bool,
+    ) -> Result<Diff> {
+        self.reader.diff(
+            repo,
+            &DiffSpec {
+                target: DiffTarget::Group(group),
+                context_lines,
+                whitespace,
+                max_file_bytes: DEFAULT_MAX_DIFF_FILE_BYTES,
+                force_large_files,
+            },
+        )
+    }
+
     pub fn preview(
         &self,
         repo: &RepoHandle,
@@ -165,6 +185,16 @@ impl ChangesService {
         self.writer
             .execute(repo, &Operation::ToggleStage(files), sink)
     }
+    pub fn stash_unstaged(
+        &self,
+        repo: &RepoHandle,
+        message: String,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::StashUnstaged(message), sink)
+    }
+
     pub fn review_files(
         &self,
         repo: &RepoHandle,

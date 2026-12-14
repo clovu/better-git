@@ -74,6 +74,8 @@ impl From<IgnoreWhitespace> for WhitespaceMode {
 /// What revision(s) to diff (`FR-HIST-04`, extensible in M2 for `FR-DIFF-07`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiffTarget {
+    /// All changes in exactly one Files section, without a destructive action stamp.
+    Group(super::ChangeGroup),
     /// A selected file; include the source of a rename in the path filter.
     Changes {
         scope: super::DiffScopePreference,

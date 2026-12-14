@@ -371,6 +371,7 @@ pub(super) fn render(
 
 pub(super) enum Write {
     Stage(Vec<Change>),
+    Stash(String),
     Files(
         grove_core::model::CommitBase,
         Vec<(Change, grove_core::model::WorktreeStamp)>,
@@ -665,6 +666,7 @@ impl GroveShell {
                     let (tx, rx) = mpsc::channel();
                     let result = match op {
                         Write::Stage(files) => service.toggle_files(&repo, files, &tx),
+                        Write::Stash(message) => service.stash_unstaged(&repo, message, &tx),
                         Write::Files(base, files) => service.discard_files(&repo, base, files, &tx),
                         Write::Ignore(original, text) => {
                             service.save_ignore(&repo, original, text, &tx)

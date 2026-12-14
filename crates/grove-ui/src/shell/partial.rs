@@ -217,6 +217,15 @@ impl ChangesState {
     }
 }
 
+// Use a single index across files, matching the order of the change ruler.
+fn hunks(
+    diff: &grove_core::model::Diff,
+) -> impl Iterator<Item = (&str, &grove_core::model::DiffHunkSummary)> {
+    diff.files
+        .iter()
+        .flat_map(|f| f.hunks.iter().map(|h| (f.file.path.as_str(), h)))
+}
+
 impl GroveShell {
     pub(super) fn observe_changes_diff(
         &self,
@@ -230,22 +239,27 @@ impl GroveShell {
                 return;
             };
             let pos = match event {
-                DiffEvent::SelectionChanged(range) => range.as_ref().map(|r| (r.side(), r.start())),
+                DiffEvent::SelectionChanged(range) => range
+                    .as_ref()
+                    .map(|r| (r.path().clone(), r.side(), r.start())),
                 DiffEvent::Scrolled => {
                     let diff = widget.read(cx);
                     diff.top_visible_line(DiffSide::Modified)
                         .or_else(|| diff.top_visible_line(DiffSide::Original))
-                        .map(|p| (p.side(), p.line()))
+                        .map(|p| (p.path().clone(), p.side(), p.line()))
                 }
                 _ => return,
             };
-            if let Some((side, n)) = pos {
+            if let Some((path, side, n)) = pos {
                 session.update(cx, |s, _| {
                     let state = &mut s.changes;
-                    let Some(file) = state.diff.as_ref().and_then(|d| d.files.first()) else {
+                    let Some(diff) = &state.diff else {
                         return;
                     };
-                    if let Some(ix) = file.hunks.iter().position(|h| {
+                    if let Some(ix) = hunks(diff).position(|(file, h)| {
+                        if file != path.as_str() {
+                            return false;
+                        }
                         let (start, count) = if side == DiffSide::Original {
                             (h.old_start, h.old_lines)
                         } else {
@@ -267,10 +281,10 @@ impl GroveShell {
             return;
         };
         let state = &session.read(cx).changes;
-        let Some(file) = state.diff.as_ref().and_then(|d| d.files.first()) else {
+        let Some(diff) = &state.diff else {
             return;
         };
-        let count = file.hunks.len();
+        let count: usize = diff.files.iter().map(|file| file.hunks.len()).sum();
         if count > 0 {
             self.goto_hunk(
                 if forward {
@@ -289,12 +303,7 @@ impl GroveShell {
         };
         session.update(cx, |s, cx| {
             let state = &mut s.changes;
-            let Some(h) = state
-                .diff
-                .as_ref()
-                .and_then(|d| d.files.first())
-                .and_then(|f| f.hunks.get(ix))
-            else {
+            let Some((path, h)) = state.diff.as_ref().and_then(|d| hunks(d).nth(ix)) else {
                 return;
             };
             let (side, n) = if h.new_lines == 0 {
@@ -305,15 +314,56 @@ impl GroveShell {
             state.hunk = ix;
             state.diff_state.update(cx, |widget, cx| {
                 widget.set_selected_lines(None, cx);
-                if let Some(file) = widget.files().first() {
-                    widget.scroll_to_line(
-                        DiffLinePosition::new(file.path().clone(), side, n as usize),
-                        cx,
-                    );
-                }
+                widget.scroll_to_line(
+                    DiffLinePosition::new(path.to_owned(), side, n.max(1) as usize),
+                    cx,
+                );
             });
         });
         self.panels[3].update(cx, |_, cx| cx.notify());
+    }
+
+    pub(super) fn review_discard(
+        &mut self,
+        session: Entity<RepoTabSession>,
+        files: Vec<grove_core::model::Change>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &session.read(cx).changes;
+        if state.writing || !state.snapshot.as_ref().is_some_and(|s| s.can_commit()) {
+            return;
+        }
+
+        let base = state.snapshot.as_ref().unwrap().base.clone();
+        let repo = session.read(cx).handle.clone();
+        let service = AppState::global(cx).changes_service.clone();
+        session.update(cx, |s, _| s.changes.writing = true);
+        self.notify_panels(cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { service.review_files(&repo, files) })
+                .await;
+            let _ = this.update_in(cx, |shell, window, cx| {
+                session.update(cx, |s, _| s.changes.writing = false);
+                if shell.active_session().as_ref() == Some(&session) {
+                    match result {
+                        Ok(files) => shell.write_changes(
+                            session.clone(),
+                            Write::Files(base, files),
+                            window,
+                            cx,
+                        ),
+                        Err(e) => {
+                            session.update(cx, |s, _| s.changes.write_error = Some(e.to_string()))
+                        }
+                    }
+                }
+                shell.flush_refresh(&session, window, cx);
+                shell.notify_panels(cx);
+            });
+        })
+        .detach();
     }
 
     pub(super) fn discard_change(
@@ -334,35 +384,7 @@ impl GroveShell {
             return;
         }
         if !partial && state.marks.len() > 1 {
-            let files = state.selection();
-            let base = state.snapshot.as_ref().unwrap().base.clone();
-            let repo = session.read(cx).handle.clone();
-            let service = AppState::global(cx).changes_service.clone();
-            session.update(cx, |s, _| s.changes.writing = true);
-            self.notify_panels(cx);
-            cx.spawn_in(window, async move |this, cx| {
-                let result = cx
-                    .background_spawn(async move { service.review_files(&repo, files) })
-                    .await;
-                let _ = this.update_in(cx, |shell, window, cx| {
-                    session.update(cx, |s, _| s.changes.writing = false);
-                    if shell.active_session().as_ref() == Some(&session) {
-                        match result {
-                            Ok(files) => shell.write_changes(
-                                session.clone(),
-                                Write::Files(base, files),
-                                window,
-                                cx,
-                            ),
-                            Err(e) => session
-                                .update(cx, |s, _| s.changes.write_error = Some(e.to_string())),
-                        }
-                    }
-                    shell.flush_refresh(&session, window, cx);
-                    shell.notify_panels(cx);
-                });
-            })
-            .detach();
+            self.review_discard(session.clone(), state.selection(), window, cx);
             return;
         }
         let (Some(file), Some(diff), Some(snapshot)) = (

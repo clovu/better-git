@@ -567,6 +567,163 @@ fn changes_window(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn group_actions_window(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    use grove_core::model::ChangeGroup::{Staged, Unstaged, Untracked};
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    fs::create_dir(repo.join("dir")).unwrap();
+    let write = |path: &str, body: &str| fs::write(repo.join(path), body).unwrap();
+    write("a", "base\n");
+    write("dir/b", "base\n");
+    git(&["add", "."]);
+    git(&["commit", "-qm", "base"]);
+    write("a", "index\n");
+    git(&["add", "a"]);
+    let staged = git(&["write-tree"]);
+    write("a", "worktree\n");
+    write("dir/b", "worktree\n");
+    write("dir/c", "new\n");
+    write("d", "new\n");
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo.clone()));
+    let mut shell = None;
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        shell = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let session = cx.read(|cx| shell.unwrap().read(cx).active_session().unwrap());
+    let interact = |cx: &mut TestAppContext, action: &dyn Fn(&mut Window, &mut App)| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            action(w, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let click =
+        |cx: &mut TestAppContext, id: &'static str, group: grove_core::model::ChangeGroup| {
+            interact(cx, &|w, cx| w.click((id, group as usize), cx));
+        };
+    interact(cx, &|w, cx| w.click("sidebar-ws-changes", cx));
+    click(cx, "drop-group", Unstaged);
+    for (group, expected) in [
+        (Staged, vec!["a"]),
+        (Unstaged, vec!["a", "dir/b"]),
+        (Untracked, vec!["d", "dir/c"]),
+    ] {
+        click(cx, "group-diff", group);
+        cx.read(|cx| {
+            let state = &session.read(cx).changes;
+            assert_eq!(state.preview_group, Some(group));
+            assert!(state.selection().is_empty());
+            assert!(!state.tree.expanded(Unstaged, ""));
+            let diff = state.diff.as_ref().unwrap();
+            assert_eq!(
+                diff.files
+                    .iter()
+                    .map(|f| f.file.path.as_str())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(state.diff_state.read(cx).files().len(), expected.len());
+        });
+        if expected.len() == 2 {
+            interact(cx, &|w, cx| w.press("f7", cx));
+            cx.read(|cx| assert_eq!(session.read(cx).changes.hunk, 1));
+            interact(cx, &|w, cx| w.press("shift-f7", cx));
+            cx.read(|cx| assert_eq!(session.read(cx).changes.hunk, 0));
+        }
+    }
+    // A refresh must preserve the group and keep non-text files discoverable.
+    write("binary", "\0blob");
+    write(
+        "large",
+        &"x".repeat(grove_core::model::DEFAULT_MAX_DIFF_FILE_BYTES + 1),
+    );
+    interact(cx, &|w, cx| w.press("cmd-r", cx));
+    cx.read(|cx| {
+        use grove_core::model::FileSpecialHint;
+        let state = &session.read(cx).changes;
+        assert_eq!(state.preview_group, Some(Untracked));
+        let files = &state.diff.as_ref().unwrap().files;
+        assert_eq!(files.len(), 4);
+        assert!(matches!(
+            files[0].hint,
+            Some(FileSpecialHint::Binary { .. })
+        ));
+        assert!(matches!(
+            files[3].hint,
+            Some(FileSpecialHint::TooLarge { .. })
+        ));
+        assert_eq!(state.diff_state.read(cx).files().len(), 2);
+    });
+    interact(cx, &|w, cx| w.click(("change-row", 0usize), cx));
+    cx.read(|cx| assert_eq!(session.read(cx).changes.preview_group, None));
+    click(cx, "group-stash", Unstaged);
+    interact(cx, &|w, cx| {
+        assert!(w.has_active_dialog(cx));
+        w.press("enter", cx);
+    });
+    interact(cx, &|w, cx| {
+        assert!(w.has_active_dialog(cx));
+        w.input("cancel", cx);
+        w.press("escape", cx);
+    });
+    interact(cx, &|w, cx| assert!(!w.has_active_dialog(cx)));
+    assert!(git(&["stash", "list"]).is_empty());
+    click(cx, "group-stash", Unstaged);
+    interact(cx, &|w, cx| {
+        w.input("save work", cx);
+        w.press("enter", cx);
+    });
+    assert!(git(&["stash", "list"]).contains("save work"));
+    assert_eq!(git(&["write-tree"]), staged);
+    assert_eq!(fs::read_to_string(repo.join("a")).unwrap(), "index\n");
+    assert_eq!(git(&["show", "stash@{0}:a"]), "worktree\n");
+    assert_eq!(git(&["show", "stash@{0}^3:dir/c"]), "new\n");
+    assert!(!repo.join("dir/c").exists());
+    click(cx, "group-stage", Staged);
+    assert!(git(&["diff", "--cached", "--name-only"]).is_empty());
+    write("d", "new\n");
+    write("dir/c", "new\n");
+    interact(cx, &|w, cx| w.press("cmd-r", cx));
+    cx.read(|cx| assert_eq!(session.read(cx).changes.rows().len(), 3));
+    click(cx, "group-stage", Untracked);
+    assert_eq!(git(&["diff", "--cached", "--name-only"]), "d\ndir/c\n");
+    click(cx, "group-stage", Unstaged);
+    assert_eq!(git(&["diff", "--cached", "--name-only"]), "a\nd\ndir/c\n");
+    click(cx, "group-stage", Staged);
+    for group in [Unstaged, Untracked] {
+        let before = git(&["status", "--porcelain"]);
+        click(cx, "group-discard", group);
+        assert!(cx.pending_prompt().is_some());
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert_eq!(git(&["status", "--porcelain"]), before);
+        if group == Untracked {
+            click(cx, "group-discard", group);
+            write("dir/c", "changed after review");
+            cx.simulate_prompt_answer("Discard…");
+            cx.run_until_parked();
+            assert_eq!(
+                fs::read_to_string(repo.join("dir/c")).unwrap(),
+                "changed after review"
+            );
+            assert!(repo.join("d").exists());
+        }
+        click(cx, "group-discard", group);
+        cx.simulate_prompt_answer("Discard…");
+        cx.run_until_parked();
+    }
+    assert!(git(&["status", "--porcelain"]).is_empty());
+}
+
+#[gpui_kit::test]
 fn file_tree_window(cx: &mut TestAppContext) {
     use grove_core::model::ChangeGroup::{Staged, Unstaged, Untracked};
     let dir = tempfile::tempdir().unwrap();

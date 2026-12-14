@@ -94,6 +94,7 @@ pub enum Operation {
     Integration(integration::Integration),
     /// Stage a worktree row or unstage an index row, never a conflict.
     ToggleStage(Vec<Change>),
+    StashUnstaged(String),
     DiscardFiles(CommitBase, Vec<(Change, WorktreeStamp)>),
     SaveIgnore {
         original: Option<String>,

@@ -505,6 +505,37 @@ impl GitReader for Git2Reader {
     fn diff(&self, repo: &RepoHandle, spec: &DiffSpec) -> Result<Diff> {
         let git_repo = open_repo(repo)?;
         match &spec.target {
+            DiffTarget::Group(group) => {
+                let mut opts = diff_options(spec);
+                opts.include_typechange(true);
+                let diff = match group {
+                    ChangeGroup::Staged => {
+                        let tree = match git_repo.head() {
+                            Ok(head) => {
+                                Some(head.peel_to_tree().map_err(|e| git_err("HEAD tree", e))?)
+                            }
+                            Err(e) if e.code() == ErrorCode::UnbornBranch => None,
+                            Err(e) => return Err(git_err("resolve HEAD", e)),
+                        };
+                        git_repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts))
+                    }
+                    ChangeGroup::Unstaged | ChangeGroup::Untracked => {
+                        if *group == ChangeGroup::Untracked {
+                            opts.include_untracked(true)
+                                .recurse_untracked_dirs(true)
+                                .show_untracked_content(true);
+                        }
+                        git_repo.diff_index_to_workdir(None, Some(&mut opts))
+                    }
+                    ChangeGroup::Conflicted => {
+                        return Err(Error::Unsupported {
+                            message: "Open a conflict to resolve it.".into(),
+                        });
+                    }
+                }
+                .map_err(|e| git_err("diff group", e))?;
+                collect_diff(&git_repo, diff, None, spec)
+            }
             DiffTarget::Changes {
                 scope,
                 path,
@@ -639,11 +670,18 @@ fn collect_diff(
     filter_path: Option<&str>,
     spec: &DiffSpec,
 ) -> Result<Diff> {
-    let mut find_opts = DiffFindOptions::new();
-    find_opts.renames(true);
-    git_diff
-        .find_similar(Some(&mut find_opts))
-        .map_err(|err| git_err("detect renames in diff", err))?;
+    // Status only detects renames in the index. Pairing deleted and new
+    // worktree paths here would move files across the two Files groups.
+    if !matches!(
+        spec.target,
+        DiffTarget::Group(ChangeGroup::Unstaged | ChangeGroup::Untracked)
+    ) {
+        let mut find_opts = DiffFindOptions::new();
+        find_opts.renames(true);
+        git_diff
+            .find_similar(Some(&mut find_opts))
+            .map_err(|err| git_err("detect renames in diff", err))?;
+    }
 
     let num_deltas = git_diff.deltas().len();
     let mut files = Vec::new();
@@ -654,6 +692,12 @@ fn collect_diff(
         let Some(delta) = git_diff.get_delta(idx) else {
             continue;
         };
+        if let DiffTarget::Group(group) = spec.target
+            && (delta.status() == Delta::Conflicted
+                || (group == ChangeGroup::Untracked) != (delta.status() == Delta::Untracked))
+        {
+            continue;
+        }
         let (kind, is_submodule) = classify_delta(&delta);
         let (path, old_path) = extract_delta_paths(&delta, kind);
 

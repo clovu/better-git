@@ -259,7 +259,13 @@ pub fn render_diff_pane(
         )
     } else {
         let diff_entity = data.state.clone();
-        let ruler = render_change_ruler(active_file, diff_entity.clone(), theme, callbacks.on_hunk);
+        let visible_files = if data.path.is_some() {
+            active_file.map(std::slice::from_ref).unwrap_or_default()
+        } else {
+            &diff_data.files
+        };
+        let ruler =
+            render_change_ruler(visible_files, diff_entity.clone(), theme, callbacks.on_hunk);
         h_flex()
             .flex_1()
             .w_full()
@@ -278,7 +284,7 @@ pub fn render_diff_pane(
 }
 
 fn render_change_ruler(
-    file_diff: Option<&FileDiff>,
+    files: &[FileDiff],
     diff_state: gpui_kit::Entity<gpui_kit::component::diff::DiffState>,
     theme: &Theme,
     on_hunk: Option<HunkCallback>,
@@ -292,54 +298,57 @@ fn render_change_ruler(
         .border_l_1()
         .border_color(to_hsla(theme.colors.border_default));
 
-    let Some(fd) = file_diff else {
-        return strip;
-    };
+    let count = files.iter().filter(|f| !f.hunks.is_empty()).count() as f32;
+    let mut offset = 0;
+    for (section, fd) in files.iter().filter(|f| !f.hunks.is_empty()).enumerate() {
+        for mark in fd.ruler_marks.iter().copied() {
+            let ix = offset + mark.hunk_index;
+            let color = match mark.kind {
+                RulerMarkKind::Added => theme.colors.git_added,
+                RulerMarkKind::Deleted => theme.colors.git_deleted,
+                RulerMarkKind::Modified => theme.colors.git_modified,
+            };
+            let top_pct = ((section as f32 + mark.start_ratio) * 100.0 / count).clamp(0.0, 98.5);
+            let height_pct =
+                ((mark.end_ratio - mark.start_ratio) * 100.0 / count).clamp(1.5, 100.0 - top_pct);
+            let target_line = fd
+                .hunks
+                .get(mark.hunk_index)
+                .map(|h| h.new_start.max(1) as usize)
+                .unwrap_or(1);
+            let path_str = fd.file.path.clone();
+            let state_for_click = diff_state.clone();
+            let on_hunk = on_hunk.clone();
 
-    for (ix, mark) in fd.ruler_marks.iter().copied().enumerate() {
-        let color = match mark.kind {
-            RulerMarkKind::Added => theme.colors.git_added,
-            RulerMarkKind::Deleted => theme.colors.git_deleted,
-            RulerMarkKind::Modified => theme.colors.git_modified,
-        };
-        let top_pct = (mark.start_ratio * 100.0).clamp(0.0, 98.5);
-        let height_pct = ((mark.end_ratio - mark.start_ratio) * 100.0).clamp(1.5, 100.0 - top_pct);
-        let target_line = fd
-            .hunks
-            .get(mark.hunk_index)
-            .map(|h| h.new_start.max(1) as usize)
-            .unwrap_or(1);
-        let path_str = fd.file.path.clone();
-        let state_for_click = diff_state.clone();
-        let on_hunk = on_hunk.clone();
-
-        strip = strip.child(
-            div()
-                .id(("diff-ruler-mark", ix))
-                .absolute()
-                .left(px(2.0))
-                .right(px(2.0))
-                .top(gpui_kit::relative(top_pct / 100.0))
-                .h(gpui_kit::relative(height_pct / 100.0))
-                .min_h(px(4.0))
-                .rounded(px(2.0))
-                .bg(to_hsla(color))
-                .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    if let Some(handler) = &on_hunk {
-                        handler(mark.hunk_index, cx);
-                        return;
-                    }
-                    let pos = DiffLinePosition::new(
-                        SharedString::from(path_str.clone()),
-                        DiffSide::Modified,
-                        target_line,
-                    );
-                    state_for_click.update(cx, |s, cx| {
-                        s.scroll_to_line(pos, cx);
-                    });
-                }),
-        );
+            strip = strip.child(
+                div()
+                    .id(("diff-ruler-mark", ix))
+                    .absolute()
+                    .left(px(2.0))
+                    .right(px(2.0))
+                    .top(gpui_kit::relative(top_pct / 100.0))
+                    .h(gpui_kit::relative(height_pct / 100.0))
+                    .min_h(px(4.0))
+                    .rounded(px(2.0))
+                    .bg(to_hsla(color))
+                    .cursor_pointer()
+                    .on_click(move |_, _window, cx| {
+                        if let Some(handler) = &on_hunk {
+                            handler(ix, cx);
+                            return;
+                        }
+                        let pos = DiffLinePosition::new(
+                            SharedString::from(path_str.clone()),
+                            DiffSide::Modified,
+                            target_line,
+                        );
+                        state_for_click.update(cx, |s, cx| {
+                            s.scroll_to_line(pos, cx);
+                        });
+                    }),
+            );
+        }
+        offset += fd.hunks.len();
     }
 
     strip

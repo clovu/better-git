@@ -8,6 +8,7 @@ pub mod diff_pane;
 mod file_menu;
 mod file_tree;
 pub mod graph_canvas;
+mod group_actions;
 pub mod inspector;
 mod integration;
 mod partial;

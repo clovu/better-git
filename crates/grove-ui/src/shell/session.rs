@@ -124,6 +124,7 @@ pub struct RepoTabSession {
 pub struct ChangesState {
     pub snapshot: Option<ChangesSnapshot>,
     pub(super) composer: super::composer::Composer,
+    pub preview_group: Option<grove_core::model::ChangeGroup>,
     pub selected: Option<usize>,
     pub marks: std::collections::BTreeSet<usize>,
     pub anchor: Option<usize>,
@@ -148,6 +149,9 @@ impl ChangesState {
     /// Scope switches do not change the selected file row. Use the metadata
     /// from the compared side, especially the source of a staged rename.
     pub(super) fn preview_file(&self) -> Option<&Change> {
+        if self.preview_group.is_some() {
+            return None;
+        }
         let selected = self.rows().get(self.selected?)?;
         let scope = match self.scope {
             DiffScopePreference::All => DiffScopePreference::Staged,
@@ -251,6 +255,7 @@ impl RepoTabSession {
             changes: ChangesState {
                 snapshot: None,
                 composer: super::composer::Composer::new(window, cx),
+                preview_group: None,
                 selected: None,
                 marks: Default::default(),
                 anchor: None,

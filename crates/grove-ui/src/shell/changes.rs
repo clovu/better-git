@@ -16,6 +16,11 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use grove_core::I18n;
+enum PreviewTarget {
+    File(Change, DiffScopePreference),
+    Group(ChangeGroup),
+}
+
 #[derive(Clone)]
 struct FileDrag {
     root: std::path::PathBuf,
@@ -213,7 +218,17 @@ pub(super) fn render_list(
                         .gap(px(6.))
                         .child(disclosure(expanded))
                         .child(i18n.t(key).to_owned())
-                        .child(metadata(theme).child(count.to_string())),
+                        .child(metadata(theme).child(count.to_string()))
+                        .child(div().flex_1())
+                        .child(super::group_actions::buttons(
+                            session,
+                            group,
+                            count,
+                            busy,
+                            has_git,
+                            i18n,
+                            shell.clone(),
+                        )),
                 );
                 continue;
             }
@@ -400,6 +415,9 @@ pub(super) fn render_preview(
     cx: &App,
 ) -> Div {
     let state = &session.changes;
+    if let Some(group) = state.preview_group {
+        return super::group_actions::render_preview(state, group, i18n, theme, callbacks, cx);
+    }
     let selected = state.selected.and_then(|ix| state.rows().get(ix));
     let Some(file) = selected else {
         return render_empty_state(
@@ -746,6 +764,7 @@ impl GroveShell {
         }
         let changed = session.update(cx, |s, _| {
             let state = &mut s.changes;
+            state.preview_group = None;
             let mut ix = ix;
             if range {
                 let anchor = state.anchor.or(state.selected).unwrap_or(ix);
@@ -837,24 +856,44 @@ impl GroveShell {
                 state.hunk = 0;
             }
             state.context_lines = context_lines;
-            let file = state.preview_file()?.clone();
-            if file.group == ChangeGroup::Conflicted {
-                return None;
-            }
+            let target = if let Some(group) = state.preview_group {
+                PreviewTarget::Group(group)
+            } else {
+                let file = state.preview_file()?.clone();
+                if file.group == ChangeGroup::Conflicted {
+                    return None;
+                }
+                PreviewTarget::File(file, state.scope)
+            };
             Some((
                 s.handle.clone(),
-                file,
-                state.scope,
+                target,
                 state.whitespace,
                 state.force_large,
             ))
         });
-        if let Some((repo, file, scope, whitespace, force_large)) = spec {
+        if let Some((repo, preview, whitespace, force_large)) = spec {
             let target = session.downgrade();
             let task = cx.spawn_in(window, async move |this, cx| {
                 let result = cx
                     .background_spawn(async move {
-                        service.preview(&repo, &file, scope, context_lines, whitespace, force_large)
+                        match preview {
+                            PreviewTarget::File(file, scope) => service.preview(
+                                &repo,
+                                &file,
+                                scope,
+                                context_lines,
+                                whitespace,
+                                force_large,
+                            ),
+                            PreviewTarget::Group(group) => service.preview_group(
+                                &repo,
+                                group,
+                                context_lines,
+                                whitespace,
+                                force_large,
+                            ),
+                        }
                     })
                     .await;
                 let _ = this.update_in(cx, |shell, window, cx| {
