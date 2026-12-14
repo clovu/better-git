@@ -37,19 +37,21 @@ use grove_core::model::{Change, ChangeGroup, DiffScopePreference};
 use grove_theme::Theme;
 
 use super::diff_pane::{DiffPaneCallbacks, DiffPaneData, render_diff_pane};
-use super::session::RepoTabSession;
+use super::file_tree::FileRow;
+use super::session::{ChangesState, RepoTabSession};
 use super::{GroveShell, render_no_repo_state};
 use crate::app::AppState;
 use crate::keymap::{DiscardFile, ToggleFileStaging};
 use crate::theme::to_hsla;
 use crate::widgets::render_empty_state;
 
-const GROUPS: [(ChangeGroup, &str); 4] = [
-    (ChangeGroup::Conflicted, "changes.conflicted"),
-    (ChangeGroup::Staged, "changes.staged"),
-    (ChangeGroup::Unstaged, "changes.unstaged"),
-    (ChangeGroup::Untracked, "changes.untracked"),
-];
+fn disclosure(expanded: bool) -> impl gpui_kit::IntoElement {
+    crate::widgets::glyph(if expanded {
+        IconName::ChevronDown
+    } else {
+        IconName::ChevronRight
+    })
+}
 
 pub(super) fn render_list(
     session: Option<&RepoTabSession>,
@@ -80,12 +82,12 @@ pub(super) fn render_list(
         .child(
             icon_button(
                 "tree",
-                if state.tree {
+                if state.tree.is_tree() {
                     IconName::List
                 } else {
                     IconName::ListTree
                 },
-                i18n.t(if state.tree {
+                i18n.t(if state.tree.is_tree() {
                     "changes.flat"
                 } else {
                     "changes.tree"
@@ -151,233 +153,232 @@ pub(super) fn render_list(
         .w_full()
         .overflow_y_scroll()
         .track_scroll(&state.scroll);
-    for (group, key) in GROUPS {
-        let count = state.rows().iter().filter(|r| r.group == group).count();
-        if count == 0 && !matches!(group, ChangeGroup::Staged | ChangeGroup::Unstaged) {
-            continue;
-        }
-        let drop_target = shell.clone();
-        list = list.child(
-            div()
-                .id(("drop-group", group as usize))
-                .test_support()
-                .on_drop(move |drag: &FileDrag, w, cx| {
-                    if let Some(weak) = &drop_target {
-                        let _ = weak.update(cx, |shell, cx| {
-                            let Some(sess) = shell.active_session() else {
-                                return;
-                            };
-                            if drag.root != sess.read(cx).handle.workdir
-                                || group == ChangeGroup::Conflicted
-                                || group == ChangeGroup::Untracked
-                                || drag.files.iter().any(|f| {
-                                    (f.group == ChangeGroup::Staged)
-                                        == (group == ChangeGroup::Staged)
-                                })
-                            {
-                                return;
-                            }
-                            shell.write_changes(
-                                sess,
-                                super::composer::Write::Stage(drag.files.as_ref().clone()),
-                                w,
-                                cx,
-                            );
-                        });
-                    }
-                })
-                .h(px(row_height))
-                .flex_shrink_0()
-                .px(px(10.0))
-                .bg(to_hsla(theme.colors.bg_muted))
-                .text_size(px(theme.typography.caption_size))
-                .text_color(to_hsla(theme.colors.fg_secondary))
-                .flex()
-                .items_center()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .gap(px(6.))
-                .child(i18n.t(key).to_owned())
-                .child(metadata(theme).child(count.to_string())),
-        );
-        let mut last: Vec<&str> = Vec::new();
-        for (ix, change) in state
-            .rows()
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.group == group)
-        {
-            let weak = shell.clone();
-            let mut parts = change.path.split('/').collect::<Vec<_>>();
-            let name = parts.pop().unwrap_or_default();
-            if state.tree {
-                let same = parts.iter().zip(&last).take_while(|(a, b)| a == b).count();
-                let mut path = String::new();
-                for (depth, dir) in parts.iter().enumerate() {
-                    path.push_str(dir);
-                    path.push('/');
-                    let key = (group, path.clone());
-                    let closed = state.folded.contains(&key);
-                    if depth >= same {
-                        let weak = shell.clone();
-                        list = list.child(
-                            div()
-                                .id(gpui_kit::SharedString::from(format!(
-                                    "folder-{group:?}/{path}"
-                                )))
-                                .test_support()
-                                .pl(px(10. + depth as f32 * 14.))
-                                .h(px(row_height))
-                                .flex_shrink_0()
-                                .cursor_pointer()
-                                .text_color(to_hsla(theme.colors.fg_secondary))
-                                .child(format!("{} {dir}/", if closed { "▸" } else { "▾" }))
-                                .on_click(move |_, w, cx| {
-                                    if let Some(weak) = &weak {
-                                        let _ = weak.update(cx, |shell, cx| {
-                                            shell.fold_directory(key.clone(), w, cx)
-                                        });
-                                    }
-                                }),
-                        );
-                    }
-                    if closed {
-                        break;
-                    }
-                }
-                last = parts;
-                if !state.visible(change) {
-                    continue;
-                }
-            }
-            let label = change
-                .old_path
-                .as_ref()
-                .map(|old| format!("{old} → {}", change.path))
-                .unwrap_or_else(|| {
-                    if state.tree {
-                        name.to_owned()
-                    } else {
-                        change.path.clone()
-                    }
-                });
-            let badge = match group {
-                ChangeGroup::Conflicted => "!",
-                ChangeGroup::Untracked => "?",
-                _ => change.kind.badge_letter(),
-            };
-            let hover = to_hsla(theme.colors.bg_hover);
-            let is_selected = state.selected == Some(ix) || state.marks.contains(&ix);
-            let context = shell.clone();
-            let drag = FileDrag {
-                root: session.handle.workdir.clone(),
-                files: if is_selected {
-                    files.clone()
-                } else {
-                    std::rc::Rc::new(vec![change.clone()])
-                },
-            };
-            let stage = i18n
-                .t(if group == ChangeGroup::Staged {
-                    "changes.unstage"
-                } else {
-                    "changes.stage"
-                })
-                .to_owned();
-            let discard = i18n.t("discard.action").to_owned();
-            let ignore = i18n.t("changes.ignore").to_owned();
-            let row = h_flex()
-                .id(("change-row", ix))
-                .role(gpui_kit::Role::Button)
-                .aria_label(format!("{group:?} · {badge} · {}", change.path))
-                .aria_selected(is_selected)
-                .test_support()
-                .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
-                .h(px(row_height))
-                .flex_shrink_0()
-                .w_full()
-                .min_w_0()
-                .pl(px(12.
-                    + if state.tree {
-                        last.len().min(8) as f32 * 14.
-                    } else {
-                        0.
-                    }))
-                .pr(px(10.))
-                .gap(px(8.0))
-                .items_center()
-                .cursor_pointer()
-                .hover(move |s| if is_selected { s } else { s.bg(hover) })
-                .child(file_badge(change.kind, badge, theme))
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(gpui_kit::relative(0.72))
-                        .truncate()
-                        .child(name.to_owned()),
-                )
-                .child(metadata(theme).flex_1().min_w_0().truncate().child(
-                    if let Some(old) = &change.old_path {
-                        format!("← {old}")
-                    } else if state.tree {
-                        String::new()
-                    } else {
-                        change
-                            .path
-                            .rsplit_once('/')
-                            .map(|p| p.0.to_owned())
-                            .unwrap_or_default()
-                    },
-                ))
-                .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-                .on_click(move |e, window, cx| {
-                    if let Some(weak) = &weak {
-                        let m = e.modifiers();
-                        let _ = weak.update(cx, |shell, cx| {
-                            shell.mark_change(ix, m.platform || m.control, m.shift, window, cx)
-                        });
-                    }
-                });
-            let row = if group == ChangeGroup::Conflicted {
-                let path = change.path.clone();
+    for item in state.file_rows() {
+        let (ix, depth) = match item {
+            FileRow::Group(group, key, count) => {
+                let expanded = state.tree.expanded(group, "");
                 let weak = shell.clone();
-                row.child(
-                    button(("resolve-file", ix))
-                        .label("Resolve…")
-                        .disabled(busy)
+                let hover = to_hsla(theme.colors.bg_hover);
+                let drop_target = shell.clone();
+                list = list.child(
+                    div()
+                        .id(("drop-group", group as usize))
+                        .test_support()
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(format!("{} ({count})", i18n.t(key)))
+                        .aria_expanded(expanded)
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
                         .on_click(move |_, w, cx| {
-                            cx.stop_propagation();
                             if let Some(weak) = &weak {
                                 let _ = weak.update(cx, |shell, cx| {
-                                    shell.resolve_file(path.clone(), w, cx)
+                                    shell.toggle_file_node(group, "", w, cx)
+                                });
+                            }
+                        })
+                        .on_drop(move |drag: &FileDrag, w, cx| {
+                            if let Some(weak) = &drop_target {
+                                let _ = weak.update(cx, |shell, cx| {
+                                    let Some(sess) = shell.active_session() else {
+                                        return;
+                                    };
+                                    if drag.root != sess.read(cx).handle.workdir
+                                        || group == ChangeGroup::Conflicted
+                                        || group == ChangeGroup::Untracked
+                                        || drag.files.iter().any(|f| {
+                                            (f.group == ChangeGroup::Staged)
+                                                == (group == ChangeGroup::Staged)
+                                        })
+                                    {
+                                        return;
+                                    }
+                                    shell.write_changes(
+                                        sess,
+                                        super::composer::Write::Stage(drag.files.as_ref().clone()),
+                                        w,
+                                        cx,
+                                    );
+                                });
+                            }
+                        })
+                        .h(px(row_height))
+                        .flex_shrink_0()
+                        .px(px(10.0))
+                        .bg(to_hsla(theme.colors.bg_muted))
+                        .text_size(px(theme.typography.caption_size))
+                        .text_color(to_hsla(theme.colors.fg_secondary))
+                        .flex()
+                        .items_center()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .gap(px(6.))
+                        .child(disclosure(expanded))
+                        .child(i18n.t(key).to_owned())
+                        .child(metadata(theme).child(count.to_string())),
+                );
+                continue;
+            }
+            FileRow::Directory(group, path, depth) => {
+                let weak = shell.clone();
+                let expanded = state.tree.expanded(group, path);
+                let dir = path.rsplit('/').next().unwrap_or(path);
+                let target = path.to_owned();
+                let hover = to_hsla(theme.colors.bg_hover);
+                list = list.child(
+                    h_flex()
+                        .id(gpui_kit::SharedString::from(format!(
+                            "folder-{group:?}/{path}/"
+                        )))
+                        .test_support()
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(format!("{group:?} · {path}/"))
+                        .aria_expanded(expanded)
+                        .pl(px(10. + depth.min(8) as f32 * 14.))
+                        .gap(px(6.))
+                        .h(px(row_height))
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .text_color(to_hsla(theme.colors.fg_secondary))
+                        .child(disclosure(expanded))
+                        .child(div().min_w_0().truncate().child(format!("{dir}/")))
+                        .on_click(move |_, w, cx| {
+                            if let Some(weak) = &weak {
+                                let _ = weak.update(cx, |shell, cx| {
+                                    shell.toggle_file_node(group, &target, w, cx)
                                 });
                             }
                         }),
-                )
-            } else {
-                row
-            };
-            let row = if is_selected {
-                row.bg(to_hsla(theme.colors.accent_subtle))
-            } else {
-                row
-            };
-            list = list.child(row.context_menu(move |menu, w, cx| {
-                if !is_selected && let Some(weak) = &context {
-                    let _ = weak.update(cx, |shell, cx| shell.select_change(ix, w, cx));
-                }
-                let menu = menu.menu(stage.clone(), Box::new(ToggleFileStaging));
-                let menu = if group == ChangeGroup::Staged {
-                    menu
+                );
+                continue;
+            }
+            FileRow::File(ix, depth) => (ix, depth),
+        };
+        let weak = shell.clone();
+        let change = &state.rows()[ix];
+        let group = change.group;
+        let name = change.path.rsplit('/').next().unwrap_or_default();
+        let label = change
+            .old_path
+            .as_ref()
+            .map(|old| format!("{old} → {}", change.path))
+            .unwrap_or_else(|| {
+                if state.tree.is_tree() {
+                    name.to_owned()
                 } else {
-                    menu.menu(discard.clone(), Box::new(DiscardFile))
-                };
-                if group == ChangeGroup::Untracked {
-                    menu.menu(ignore.clone(), Box::new(IgnoreSelected))
-                } else {
-                    menu
+                    change.path.clone()
                 }
-            }));
-        }
+            });
+        let badge = match group {
+            ChangeGroup::Conflicted => "!",
+            ChangeGroup::Untracked => "?",
+            _ => change.kind.badge_letter(),
+        };
+        let hover = to_hsla(theme.colors.bg_hover);
+        let is_selected = state.selected == Some(ix) || state.marks.contains(&ix);
+        let context = shell.clone();
+        let drag = FileDrag {
+            root: session.handle.workdir.clone(),
+            files: if is_selected {
+                files.clone()
+            } else {
+                std::rc::Rc::new(vec![change.clone()])
+            },
+        };
+        let stage = i18n
+            .t(if group == ChangeGroup::Staged {
+                "changes.unstage"
+            } else {
+                "changes.stage"
+            })
+            .to_owned();
+        let discard = i18n.t("discard.action").to_owned();
+        let ignore = i18n.t("changes.ignore").to_owned();
+        let row = h_flex()
+            .id(("change-row", ix))
+            .role(gpui_kit::Role::Button)
+            .aria_label(format!("{group:?} · {badge} · {}", change.path))
+            .aria_selected(is_selected)
+            .test_support()
+            .on_drag(drag, |d, _, _, cx| cx.new(|_| d.clone()))
+            .h(px(row_height))
+            .flex_shrink_0()
+            .w_full()
+            .min_w_0()
+            .pl(px(12. + depth.min(8) as f32 * 14.))
+            .pr(px(10.))
+            .gap(px(8.0))
+            .items_center()
+            .cursor_pointer()
+            .hover(move |s| if is_selected { s } else { s.bg(hover) })
+            .child(file_badge(change.kind, badge, theme))
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(gpui_kit::relative(0.72))
+                    .truncate()
+                    .child(name.to_owned()),
+            )
+            .child(metadata(theme).flex_1().min_w_0().truncate().child(
+                if let Some(old) = &change.old_path {
+                    format!("← {old}")
+                } else if state.tree.is_tree() {
+                    String::new()
+                } else {
+                    change
+                        .path
+                        .rsplit_once('/')
+                        .map(|p| p.0.to_owned())
+                        .unwrap_or_default()
+                },
+            ))
+            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            .on_click(move |e, window, cx| {
+                if let Some(weak) = &weak {
+                    let m = e.modifiers();
+                    let _ = weak.update(cx, |shell, cx| {
+                        shell.mark_change(ix, m.platform || m.control, m.shift, window, cx)
+                    });
+                }
+            });
+        let row = if group == ChangeGroup::Conflicted {
+            let path = change.path.clone();
+            let weak = shell.clone();
+            row.child(
+                button(("resolve-file", ix))
+                    .label("Resolve…")
+                    .disabled(busy)
+                    .on_click(move |_, w, cx| {
+                        cx.stop_propagation();
+                        if let Some(weak) = &weak {
+                            let _ = weak
+                                .update(cx, |shell, cx| shell.resolve_file(path.clone(), w, cx));
+                        }
+                    }),
+            )
+        } else {
+            row
+        };
+        let row = if is_selected {
+            row.bg(to_hsla(theme.colors.accent_subtle))
+        } else {
+            row
+        };
+        list = list.child(row.context_menu(move |menu, w, cx| {
+            if !is_selected && let Some(weak) = &context {
+                let _ = weak.update(cx, |shell, cx| shell.select_change(ix, w, cx));
+            }
+            let menu = menu.menu(stage.clone(), Box::new(ToggleFileStaging));
+            let menu = if group == ChangeGroup::Staged {
+                menu
+            } else {
+                menu.menu(discard.clone(), Box::new(DiscardFile))
+            };
+            if group == ChangeGroup::Untracked {
+                menu.menu(ignore.clone(), Box::new(IgnoreSelected))
+            } else {
+                menu
+            }
+        }));
     }
     pane.child(list)
 }
@@ -628,9 +629,19 @@ pub(super) fn render_output(
 }
 
 impl GroveShell {
-    fn fold_directory(
+    fn toggle_file_node(
         &mut self,
-        key: (ChangeGroup, String),
+        group: ChangeGroup,
+        path: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.update_file_tree(|state| state.tree.toggle(group, path), w, cx);
+    }
+
+    pub(super) fn update_file_tree(
+        &mut self,
+        edit: impl FnOnce(&mut ChangesState),
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -638,24 +649,8 @@ impl GroveShell {
             return;
         };
         let changed = session.update(cx, |s, _| {
-            let state = &mut s.changes;
-            if !state.folded.remove(&key) {
-                state.folded.insert(key);
-            }
-            state.marks.clear();
-            state.anchor = None;
-            if state
-                .selected
-                .and_then(|ix| state.rows().get(ix))
-                .is_some_and(|row| state.visible(row))
-            {
-                return false;
-            }
-            let next = state.visible_indices().next();
-            state.selected = next;
-            state.scope = next.map(|ix| state.rows()[ix].scope()).unwrap_or_default();
-            state.force_large = false;
-            true
+            edit(&mut s.changes);
+            s.changes.reconcile_selection()
         });
         if changed {
             self.reload_change_diff(session, w, cx)
@@ -698,35 +693,7 @@ impl GroveShell {
                         let state = &mut s.changes;
                         state.status_task = None;
                         match result {
-                            Ok(snapshot) => {
-                                let rows = &snapshot.rows;
-                                let old = state.selected.and_then(|ix| state.rows().get(ix));
-                                let next = old
-                                    .and_then(|file| reselect(rows, file))
-                                    .filter(|&ix| state.visible(&rows[ix]))
-                                    .or_else(|| rows.iter().position(|row| state.visible(row)));
-                                let same = old.is_some() && old == next.and_then(|ix| rows.get(ix));
-                                if !same {
-                                    state.scope =
-                                        next.map(|ix| rows[ix].scope()).unwrap_or_default();
-                                    state.force_large = false;
-                                }
-                                let marks = state
-                                    .marks
-                                    .iter()
-                                    .filter_map(|&ix| state.rows().get(ix))
-                                    .filter_map(|old| rows.iter().position(|r| r == old))
-                                    .collect::<std::collections::BTreeSet<_>>();
-                                state.marks = if same && marks.len() == state.marks.len() {
-                                    marks
-                                } else {
-                                    Default::default()
-                                };
-                                state.anchor = next;
-                                state.snapshot = Some(snapshot);
-                                state.selected = next;
-                                same
-                            }
+                            Ok(snapshot) => state.apply_snapshot(snapshot),
                             Err(err) => {
                                 state.status_error = Some(err.to_string());
                                 false
@@ -761,7 +728,7 @@ impl GroveShell {
             return;
         };
         let state = &session.read(cx).changes;
-        if ix >= state.rows().len() || !state.visible(&state.rows()[ix]) {
+        if ix >= state.rows().len() || !state.tree.visible(&state.rows()[ix]) {
             return;
         }
         let unchanged = !toggle && !range && state.selected == Some(ix) && state.marks.is_empty();
@@ -776,7 +743,7 @@ impl GroveShell {
                 let anchor = state.anchor.or(state.selected).unwrap_or(ix);
                 state.anchor = Some(anchor);
                 state.marks = (anchor.min(ix)..=anchor.max(ix))
-                    .filter(|&i| state.visible(&state.rows()[i]))
+                    .filter(|&i| state.tree.visible(&state.rows()[i]))
                     .collect();
             } else if toggle {
                 if let Some(old) = state.selected {
@@ -801,32 +768,7 @@ impl GroveShell {
             state.scope = file.scope();
             state.selected = Some(ix);
             state.force_large = false;
-            // Group headers are drop targets even if one side is empty.
-            let prefix = &state.rows()[..=ix];
-            let mut offset = GROUPS
-                .iter()
-                .filter(|(g, _)| {
-                    matches!(g, ChangeGroup::Staged | ChangeGroup::Unstaged)
-                        && *g <= prefix[ix].group
-                        || prefix.iter().any(|r| r.group == *g)
-                })
-                .count();
-            if state.tree {
-                let mut dirs = std::collections::BTreeSet::new();
-                for row in prefix {
-                    for (end, _) in row.path.match_indices('/') {
-                        let dir = &row.path[..=end];
-                        dirs.insert((row.group, dir));
-                        if state.folded.contains(&(row.group, dir.into())) {
-                            break;
-                        }
-                    }
-                }
-                offset += dirs.len();
-            }
-            state
-                .scroll
-                .scroll_to_item(offset + prefix[..ix].iter().filter(|r| state.visible(r)).count());
+            state.scroll_to_selection();
             true
         });
         if changed {
@@ -964,10 +906,4 @@ impl GroveShell {
             self.write_changes(session, super::composer::Write::Stage(files), window, cx);
         }
     }
-}
-
-fn reselect(rows: &[Change], old: &Change) -> Option<usize> {
-    rows.iter()
-        .position(|r| r.path == old.path && r.group == old.group)
-        .or_else(|| rows.iter().position(|r| r.path == old.path))
 }

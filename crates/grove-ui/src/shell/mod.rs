@@ -5,6 +5,7 @@ mod branches;
 mod changes;
 mod composer;
 pub mod diff_pane;
+mod file_tree;
 pub mod graph_canvas;
 pub mod inspector;
 mod integration;
@@ -2083,15 +2084,9 @@ impl Render for GroveShell {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &crate::keymap::ToggleFileTree, _w, cx| {
+                cx.listener(|this, _: &crate::keymap::ToggleFileTree, w, cx| {
                     AppState::record_command_execution("changes.toggle_tree", cx);
-                    if let Some(s) = this.active_session() {
-                        s.update(cx, |s, _| {
-                            s.changes.tree = !s.changes.tree;
-                            s.changes.folded.clear();
-                        });
-                        this.notify_panels(cx);
-                    }
+                    this.update_file_tree(|state| state.toggle_tree_mode(), w, cx);
                 }),
             )
             .on_action(cx.listener(|this, _: &crate::keymap::LoadTemplate, w, cx| {

@@ -371,7 +371,7 @@ fn changes_window(cx: &mut TestAppContext) {
         assert_eq!(session.read(cx).changes.rows().len(), 3);
         w.press("ctrl-g", cx);
         w.press("t", cx);
-        assert!(session.read(cx).changes.tree);
+        assert!(session.read(cx).changes.tree.is_tree());
         w.click("folder-Untracked/shell/", cx);
         assert!(session.read(cx).changes.selection().is_empty());
         w.click("folder-Untracked/shell/", cx);
@@ -564,6 +564,106 @@ fn changes_window(cx: &mut TestAppContext) {
         shell.update(cx, |s, cx| s.close_tab(0, w, cx));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn file_tree_window(cx: &mut TestAppContext) {
+    use grove_core::model::ChangeGroup::{Staged, Unstaged, Untracked};
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    for folder in ["src/core", "src/ui"] {
+        fs::create_dir_all(repo.join(folder)).unwrap();
+        fs::write(repo.join(folder).join("file"), "base\n").unwrap();
+    }
+    git(&["add", "."]);
+    git(&["commit", "-qm", "base"]);
+    fs::write(repo.join("src/ui/file"), "index\n").unwrap();
+    git(&["add", "."]);
+    for path in ["src/ui/file", "src/core/file", "src/ui/new"] {
+        fs::write(repo.join(path), "worktree\n").unwrap();
+    }
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo.clone()));
+    let mut shell = None;
+    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        shell = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let session = cx.read(|cx| shell.unwrap().read(cx).active_session().unwrap());
+    let step = |cx: &mut TestAppContext, action: &'static str, expected: &[usize]| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            match action {
+                "mode" => {
+                    w.press("ctrl-g", cx);
+                    w.press("t", cx);
+                }
+                "select" => w.click(("change-row", 2usize), cx),
+                "range" => w.click_with_modifiers(
+                    ("change-row", 3usize),
+                    gpui_kit::Modifiers {
+                        shift: true,
+                        ..Default::default()
+                    },
+                    cx,
+                ),
+                "staged" => w.click(("drop-group", Staged as usize), cx),
+                "unstaged" => w.click(("drop-group", Unstaged as usize), cx),
+                "untracked" => w.click(("drop-group", Untracked as usize), cx),
+                "refresh" => w.press("cmd-r", cx),
+                "next" => w.press("down", cx),
+                id => w.click(id, cx),
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.read(|cx| {
+            let state = &session.read(cx).changes;
+            assert_eq!(
+                state.visible_indices().collect::<Vec<_>>(),
+                expected,
+                "{action}"
+            );
+            let rendered = state
+                .file_rows()
+                .into_iter()
+                .filter_map(|row| match row {
+                    file_tree::FileRow::File(ix, _) => Some(ix),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(rendered, expected, "{action}");
+            assert!(state.selection().iter().all(|f| state.tree.visible(f)));
+        });
+    };
+    step(cx, "sidebar-ws-changes", &[0, 1, 2, 3]);
+    step(cx, "staged", &[1, 2, 3]);
+    step(cx, "untracked", &[1, 2]);
+    step(cx, "untracked", &[1, 2, 3]);
+    step(cx, "select", &[1, 2, 3]);
+    step(cx, "mode", &[2]);
+    step(cx, "untracked", &[2]);
+    step(cx, "folder-Untracked/src/", &[2]);
+    step(cx, "folder-Untracked/src/ui/", &[2, 3]);
+    step(cx, "range", &[2, 3]);
+    cx.read(|cx| assert_eq!(session.read(cx).changes.selection().len(), 2));
+    step(cx, "untracked", &[2]);
+    step(cx, "unstaged", &[]);
+    cx.read(|cx| assert!(session.read(cx).changes.selection().is_empty()));
+    step(cx, "refresh", &[]);
+    step(cx, "unstaged", &[2]);
+    step(cx, "untracked", &[2, 3]);
+    step(cx, "next", &[2, 3]);
+    cx.read(|cx| assert_eq!(session.read(cx).changes.selected, Some(3)));
+    step(cx, "mode", &[1, 2, 3]);
+    step(cx, "mode", &[3]);
+    fs::write(repo.join("another"), "new\n").unwrap();
+    step(cx, "refresh", &[3, 4]);
+    cx.read(|cx| assert_eq!(session.read(cx).changes.selected, Some(4)));
 }
 
 #[gpui_kit::test]

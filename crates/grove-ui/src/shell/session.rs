@@ -127,8 +127,7 @@ pub struct ChangesState {
     pub selected: Option<usize>,
     pub marks: std::collections::BTreeSet<usize>,
     pub anchor: Option<usize>,
-    pub tree: bool,
-    pub folded: std::collections::BTreeSet<(grove_core::model::ChangeGroup, String)>,
+    pub(super) tree: super::file_tree::FileTree,
     pub scroll: ScrollHandle,
     pub status_task: Option<Task<()>>,
     pub status_error: Option<String>,
@@ -162,18 +161,11 @@ impl ChangesState {
         )
     }
 
-    pub(super) fn visible(&self, row: &Change) -> bool {
-        !self.tree
-            || !self
-                .folded
-                .iter()
-                .any(|(group, path)| *group == row.group && row.path.starts_with(path))
-    }
     pub(super) fn visible_indices(&self) -> impl Iterator<Item = usize> + '_ {
         self.rows()
             .iter()
             .enumerate()
-            .filter(|(_, r)| self.visible(r))
+            .filter(|(_, r)| self.tree.visible(r))
             .map(|(ix, _)| ix)
     }
     pub fn selection(&self) -> Vec<Change> {
@@ -262,8 +254,7 @@ impl RepoTabSession {
                 selected: None,
                 marks: Default::default(),
                 anchor: None,
-                tree: false,
-                folded: Default::default(),
+                tree: Default::default(),
                 scroll: ScrollHandle::new(),
                 status_task: None,
                 status_error: None,
