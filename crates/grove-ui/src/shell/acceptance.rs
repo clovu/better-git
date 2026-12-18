@@ -1,4 +1,6 @@
 //! Exercise the real GPUI shell and Git adapters without touching user data.
+mod publish;
+
 use super::*;
 use crate::AppInit;
 use gpui_kit::{TestAppContext, base::Root, test::TestWindowExt};
