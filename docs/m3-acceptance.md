@@ -1,8 +1,8 @@
 # M3 acceptance — branches and sync
 
-**macOS · Local acceptance passed. Private remote sign-off is still pending.**
+**macOS · M3 roadmap acceptance passed with existing keyring-backed authentication.**
 
-The [M3 workflow map](m3-workflow-map.md) connects each requirement to its UI entry point, repository effects, implementation and tests. Of the four [roadmap criteria](05-roadmap.md#m3-branches-and-sync), conflict recovery, force-with-lease and fetch cancellation have local evidence. The [private authentication check](#remaining-release-check) requires a separate environment.
+The [M3 workflow map](m3-workflow-map.md) connects each requirement to its UI entry point, repository effects, implementation and tests. Of the four [roadmap criteria](05-roadmap.md#m3-branches-and-sync), conflict recovery, force-with-lease and fetch cancellation have local evidence. The [private remote check](#private-remote-acceptance) used a disposable GitHub repository and two independent clones.
 
 ## Reproduce
 
@@ -67,18 +67,22 @@ Named tests below were rerun in the workspace suite. The earlier native checks a
 | Welcome | Earlier native Initialize and Clone into separate paths containing spaces | First tab showed unborn HEAD. Second tab's HEAD matched the source. The nested checkout was exercised separately above. |
 | Quick Open | Native `⌘P` with `rl26`, `tpc`, `fle` | Matched tag `release-2026`, branch `topic` and file `file`. Topic history showed two commits without moving HEAD. External editor launch depends on local settings. |
 
-## Remaining release check
+## Private remote acceptance
 
-### Private HTTPS — read path passed
+### HTTPS clone and credential reuse
 
 - Cloned an empty private GitHub repository from Welcome. History showed unborn HEAD and zero commits. Sync → Fetch succeeded before and after restarting the native app (exit 0, 2015 ms and 1850 ms). No new login was required.
 - The isolated Git configuration used GitHub CLI as its credential helper. The CLI reported keyring storage. This verifies reuse of an existing login, not first-time storage or standalone `osxkeychain` behavior.
 - Git Output showed the fetch command, time, status and duration without arguments or server output. Checks of the application and launcher logs found no GitHub token prefixes, URL userinfo, authorization headers or password/passphrase markers.
 
-### Still to verify
+### Publish, pull and verify over two transports
 
-- The private remote had no branches. A CLI push dry run succeeded but did not write a ref. Initialize a baseline branch before testing a removable topic branch. Push from Grove, verify the remote OID, pull a second client's update, check logs again and remove only the test branch.
-- SSH on port 22 closed the connection; the alternate host on port 443 was not trusted locally. Keep host verification enabled. Repeat with a trusted host and passphrase-protected test key, including prompt cancellation. Enter secrets only in the system prompt.
+1. Initialized `main` with only a README (`b1be2d6`). In Grove, selected Push & Track over HTTPS for a new topic branch. The confirmation named the local tip and matching destination. The second clone fetched `16df185` and pushed `14de201` back to the topic.
+2. Grove preselected the tracked branch. Pull → Fast-forward only advanced HEAD to `14de201`. Git Output showed push and pull exiting 0 in 3636 ms and 2554 ms, without remote arguments or server output. Both copies of `sync.txt` matched.
+3. Port 22 was unavailable. Used SSH on `ssh.github.com:443` with strict verification against GitHub's published ED25519 host key in a temporary known-hosts file. Grove showed ↑1 before Push and cleared it afterwards. The HTTPS peer fast-forwarded to `01819c6`, matching Grove's HEAD and upstream. Files matched, both worktrees were clean and both passed `git fsck`.
+4. Rechecked both logs after the writes; no credential markers were found. Deleted the topic via CLI with a lease on the verified tip. `git ls-remote` showed only `main` and HEAD at `b1be2d6`.
+
+**Coverage limits.** Existing credentials avoided a fresh login. First-time Keychain storage and cancellation of a protected-key passphrase prompt remain unverified. The desktop automation session disconnected during SSH fetch cancellation; the cancellation criterion relies on the controlled live-fetch regression above, not that UI attempt.
 
 An interrupted push may already have reached the remote: fetch before retrying.
 

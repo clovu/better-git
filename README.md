@@ -2,7 +2,7 @@
 
 A keyboard-first, professional Git client for heavy Git users. Built with Rust and gpui, MIT licensed.
 
-> **Status: M3 — local acceptance passed.** Private repository authentication and Keychain reuse still need a live check. See the [workflow map](docs/m3-workflow-map.md) and [acceptance record](docs/m3-acceptance.md).
+> **Status: M3 — roadmap acceptance passed on macOS.** Private HTTPS and SSH sync were verified with existing credentials. See the [workflow map](docs/m3-workflow-map.md) and [acceptance record](docs/m3-acceptance.md).
 
 **History** places the commit graph beside the inspector, with the diff below both. Select a reference to filter history without checking out a branch. **Changes** keeps files and the commit composer together on the left, with a full-height preview on the right. Drag a separator to resize a pane. The branch sidebar starts collapsed in Changes and in narrow History windows.
 
