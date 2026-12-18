@@ -432,6 +432,19 @@ impl GroveShell {
                     .truncate()
                     .child(s.current_branch_label()),
             );
+            if let Some(tip) = s.detached_tip() {
+                row =
+                    row.child(
+                        button("branch-from-head")
+                            .ghost()
+                            .label(i.t("branch.keep_head").to_owned())
+                            .tooltip(i.t("branch.detached_hint").to_owned())
+                            .disabled(s.changes.writing || app.git_version.is_none())
+                            .on_click(cx.listener(move |shell, _, w, cx| {
+                                shell.keep_detached_head(tip, w, cx)
+                            })),
+                    );
+            }
             if s.watch.failed {
                 row = row.child(i.t("statusbar.watch_failed").to_owned());
             }

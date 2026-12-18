@@ -471,6 +471,17 @@ impl RepoTabSession {
         self.ui_state.selected_commit = self.selected_commit_id.map(|id| id.to_hex());
     }
 
+    /// A rebase also detaches HEAD, but its destination is owned by the sequencer.
+    pub(super) fn detached_tip(&self) -> Option<CommitId> {
+        if self.progress.is_some() {
+            return None;
+        }
+        self.refs
+            .iter()
+            .find(|r| r.kind == RefKind::Head && r.is_head)
+            .map(|r| r.target)
+    }
+
     pub fn current_branch_label(&self) -> String {
         if let Some(head_branch) = self
             .refs
@@ -490,6 +501,9 @@ impl RepoTabSession {
                 _ => {}
             }
             return label;
+        }
+        if let Some(oid) = self.detached_tip() {
+            return format!("Detached HEAD ({})", oid.short_hex());
         }
         if let Some(oid) = self.head_oid {
             return format!("HEAD ({})", oid.short_hex());

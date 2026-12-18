@@ -1177,6 +1177,30 @@ fn revision_actions_window(cx: &mut TestAppContext) {
     cx.simulate_prompt_answer("Revert");
     cx.run_until_parked();
     assert_eq!(git(&["show", "HEAD:file"]), "0");
+
+    select(cx, 1, false);
+    click(cx, "commit-actions");
+    click(cx, "detach");
+    cx.simulate_prompt_answer("Detach HEAD");
+    cx.run_until_parked();
+    assert!(git(&["branch", "--show-current"]).is_empty());
+    let detached = git(&["rev-parse", "HEAD"]);
+    assert_ne!(detached, git(&["rev-parse", "main"]));
+    select(cx, 0, false);
+    click(cx, "branch-from-head");
+    cx.update_window(window.into(), |_, w, cx| w.input("rescue", cx))
+        .unwrap();
+    cx.run_until_parked();
+    click(cx, "branch-at");
+    cx.simulate_prompt_answer("Create and switch");
+    cx.run_until_parked();
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "rescue");
+    assert_eq!(git(&["rev-parse", "HEAD"]), detached);
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("branch-from-head").is_none());
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]

@@ -96,6 +96,20 @@ impl Review {
             .label(label)
             .on_click(move |_, w, cx| review.submit(action.clone(), w, cx))
     }
+    fn create_branch(&self, name: Entity<InputState>) -> Button {
+        let review = self.clone();
+        button("branch-at")
+            .label("Create and switch…")
+            .on_click(move |_, w, cx| {
+                let value = name.read(cx).value().trim().to_owned();
+                if value.is_empty() {
+                    name.read(cx).focus_handle(cx).focus(w, cx);
+                } else {
+                    review.submit(Action::Branch(value), w, cx);
+                }
+            })
+    }
+
     fn controls(&self, name: Entity<InputState>) -> Div {
         let mut panel = v_flex().gap(px(10.)).child(
             h_flex()
@@ -106,20 +120,12 @@ impl Review {
         if self.ids.len() != 1 {
             return panel;
         }
-        let review = self.clone();
         panel = panel.child(
             h_flex()
                 .gap(px(8.))
                 .child(self.action("detach", "Detach HEAD…", Action::Detach))
                 .child(div().flex_1().child(Input::new(&name)))
-                .child(button("branch-at").label("Create and switch…").on_click(
-                    move |_, w, cx| {
-                        let value = name.read(cx).value().trim().to_owned();
-                        if !value.is_empty() {
-                            review.submit(Action::Branch(value), w, cx);
-                        }
-                    },
-                )),
+                .child(self.create_branch(name)),
         );
         let mut reset = h_flex().gap(px(8.)).child("Reset to target");
         for (id, label, mode) in [
@@ -137,6 +143,38 @@ impl Review {
     }
 }
 impl GroveShell {
+    /// Branch from the actual detached tip, never the selected graph row.
+    pub(super) fn keep_detached_head(&self, tip: CommitId, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.active_session() else {
+            return;
+        };
+        if session.read(cx).detached_tip() != Some(tip) {
+            return;
+        }
+        let review = Review {
+            shell: cx.weak_entity(),
+            session,
+            head: tip,
+            branch: None,
+            ids: vec![tip],
+        };
+        let i = AppState::global(cx).i18n.clone();
+        let name = cx.new(|cx| InputState::new(w, cx).placeholder(i.t("branch.name").to_owned()));
+        let input = name.clone();
+        w.open_dialog(cx, move |d, _, _| {
+            d.title(format!("Detached HEAD · {}", tip.short_hex()))
+                .w(px(440.))
+                .child(
+                    v_flex()
+                        .gap(px(10.))
+                        .child(i.t("branch.detached_hint").to_owned())
+                        .child(Input::new(&input).accessibility_id("keep-head-name"))
+                        .child(review.create_branch(input.clone())),
+                )
+        });
+        name.read(cx).focus_handle(cx).focus(w, cx);
+    }
+
     pub(super) fn mark_commit(
         &mut self,
         ix: usize,

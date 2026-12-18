@@ -46,6 +46,8 @@
   "sync.need_branch": "Enter the remote branch name.",
   "sync.need_tip": "Fetch and review this remote branch first.",
   "branch.actions": "Branch actions",
+  "branch.keep_head": "Create Branch…",
+  "branch.detached_hint": "New commits are not on a branch. Create one here to keep this work.",
   "branch.name": "New local branch name",
   "branch.create": "Create from here",
   "branch.rename": "Rename",
