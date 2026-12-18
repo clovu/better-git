@@ -1,8 +1,8 @@
 # 03 · UI / UX design
 
-> Version 0.2 · 2026-12-14 · macOS / GPUI · M2 implementation baseline
+> Version 0.3 · 2026-12-14 · macOS / GPUI · M2 workspaces and M3 Sync
 >
-> [Product requirements](01-product-requirements.md) · [Architecture](02-architecture.md) · [Storage](04-storage-model.md) · [Roadmap](05-roadmap.md) · [M2 acceptance](m2-acceptance.md)
+> [Product requirements](01-product-requirements.md) · [Architecture](02-architecture.md) · [Storage](04-storage-model.md) · [Roadmap](05-roadmap.md) · [M2 acceptance](m2-acceptance.md) · [M3 acceptance](m3-acceptance.md)
 
 Use this document for the current workspace layout, interaction rules and design decisions. **Proposed** sections describe future work, not available commands or registered shortcuts. The roadmap owns milestone scope. The linked Rust and theme files own exact runtime values; change this document alongside user-visible changes.
 
@@ -25,7 +25,7 @@ The diagrams show pane relationships, not literal button text or fixed proportio
 
 ```text
 ┌───────────────────────────────────────────────────────────────────────────────┐
-│ Welcome   Repository tabs   Open     [History | Changes]    Refresh  Panels … │
+│ Welcome  Repository tabs  Open    [History | Changes]   Sync  Refresh  Panels │
 ├─────────────────┬─────────────────────────────────────┬───────────────────────┤
 │ 1  Branches     │ 2  Commit graph                     │ 3  Inspector          │
 │ Filter refs…    │ Scope · count     First Parent      │ Subject · SHA         │
@@ -42,7 +42,7 @@ The diagrams show pane relationships, not literal button text or fixed proportio
 
 The branch rail spans the full work area. The diff spans **both** the graph and the inspector so side-by-side review is not restricted to a single column. Git Output replaces the diff in the same space.
 
-The window title identifies the repository and checked-out branch, even while a different ref filters the graph. The toolbar groups Welcome, closable repository tabs and Open on the left; the workspace switch in the middle; refresh, panel toggles, command palette and settings on the right. Short tabs shrink before scrolling horizontally. A tab tooltip disambiguates repositories with the same name by path.
+The window title identifies the repository and checked-out branch, even while a different ref filters the graph. The toolbar groups Welcome, closable repository tabs and Open on the left; the workspace switch in the middle; Quick Open, Sync, Refresh, panel toggles, command palette and settings on the right. Short tabs shrink before scrolling horizontally. A tab tooltip disambiguates repositories with the same name by path.
 
 ### 2.2 Focus areas
 
@@ -95,7 +95,7 @@ With no repository open, show Open Repository and recent repositories. The Home 
 
 ### 3.1 Sidebar
 
-Place **Filter refs…** above All Commits, the current branch and collapsible Local Branches, Remotes and Tags. Keep the checked-out branch marker distinct from the selected history scope. `/` reveals and focuses the filter. Clicking a ref or pressing Return on it changes the graph scope, **not** the checkout. A branch switch made outside Grove refreshes the session through the watcher. Checkout and remote writes belong to M3.
+Place **Filter refs…** above All Commits, the current branch and collapsible Local Branches, Remotes and Tags. Keep the checked-out branch marker distinct from the selected history scope. `/` reveals and focuses the filter. Clicking a ref or pressing Return on it changes the graph scope, **not** the checkout. A branch switch made outside Grove refreshes the session through the watcher. Use the branch actions menu for checkout and the Sync dialog (§3.16) for transfers.
 
 ### 3.2 Commit graph
 
@@ -215,7 +215,7 @@ In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflictin
 
 ### 3.10 Command palette and Quick Open
 
-`⌘⇧P` opens a 640px command dialog. With an empty query, group registered commands by category. Rank query matches using fuzzy matching and command usage. Repository tools include Open in Terminal, Open in Editor, Reveal in Finder and Copy Repository Path. A multi-scope Quick Open for branches, files and commits is a proposal, not a second M2 search surface.
+`⌘⇧P` opens a 640px command dialog. With an empty query, group registered commands by category. Rank query matches using fuzzy matching and command usage. Repository tools include Open in Terminal, Open in Editor, Reveal in Finder and Copy Repository Path. `⌘P` opens Quick Open for local and remote branches, tags and tracked files. Selecting a ref changes the graph scope without switching branches.
 
 ### 3.11 Shortcut cheat sheet
 
@@ -225,10 +225,10 @@ In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflictin
 
 Open a separate settings window with `⌘,`. Use a category rail and a scrollable content area. `⌘W` in Settings closes that window, not a repository tab.
 
-| Category | M2 controls |
+| Category | Controls |
 |---|---|
 | Appearance | Follow System, Light or Dark; Comfortable or Compact; code font size; translucent sidebar and title bar |
-| Git | Terminal, editor and default pull strategy. The pull preference does not enable remote operations. |
+| Git | Terminal, editor, fetch on open, prune on fetch and default pull strategy. |
 | Diff | Initial layout, whitespace handling and context lines for new tabs |
 | Key Bindings | Keymap errors, file location, Open keymap.json, example and action names |
 | Advanced | Log level, restore tabs on startup, show data directory |
@@ -248,6 +248,19 @@ Use a native confirmation prompt for destructive writes. Name the operation and 
 - **Discard:** restore tracked content from the index or delete untracked content. A partial discard reverses only the reviewed lines or hunk. Staged content stays in the index. Undo Last Commit cannot recover discarded edits.
 - **Batch discard:** preflight all files. Restoring tracked files and cleaning untracked files are separate steps, not one atomic transaction. Inspect Git Output on failure.
 - **Amend / Reword / Undo:** show the rewrite target. A changed HEAD invalidates the old target; do not reuse a stale confirmation.
+
+### 3.16 Sync
+
+The cloud icon between Quick Open and Refresh opens **Fetch** without starting a transfer. **Commit & Push** opens **Push** after the local commit succeeds. If there are no remotes, both paths show **Add Remote** instead. The header identifies the repository; the remote picker lists configured names rather than asking the user to type one.
+
+| Page | Review | Primary action |
+|---|---|---|
+| Fetch | Choose a remote or check all remotes. Pruning is independent and starts from the Git preference. | Fetch or Fetch All |
+| Pull | Remote branch → read-only current branch. Select Merge, Rebase or Fast-forward only. | Pull… |
+| Push | Local branch → editable remote branch. Show local and last known remote tips; optionally set upstream. | Push… or Push & Track… |
+| Remotes | Choose an existing remote and enter a replacement URL, or open Add Remote for a separate name and URL. | Change URL… or Add Remote |
+
+Keep **Push → More** separate from ordinary submission. Push All Tags acts on the selected remote. Force Push with Lease and Delete Remote Branch require a known tracking tip from the displayed snapshot. Do not substitute a new tip after prefetch. Keep Remove Remote separate from Change URL. Confirm destructive operations and name their targets. Cancelling a push never rolls back a local commit.
 
 ## 4. Interaction patterns
 
@@ -427,6 +440,7 @@ Use GPUI notation with spaces between strokes. Check the active key contexts in 
 | History | [Graph](../crates/grove-ui/src/shell/graph_canvas.rs), [inspector](../crates/grove-ui/src/shell/inspector.rs) | Virtual rows, painted lanes and badges, parent and file selection |
 | Changes | [Files and Output](../crates/grove-ui/src/shell/changes.rs), [composer](../crates/grove-ui/src/shell/composer.rs) | Grouped rows, drag targets, input and textarea drafts, confirmation and result feedback |
 | Patch review | [Diff pane](../crates/grove-ui/src/shell/diff_pane.rs), [partial actions](../crates/grove-ui/src/shell/partial.rs) | Shared GPUI Diff, marker ruler, scope checks and selection mapping |
+| Sync | [Dialog](../crates/grove-ui/src/shell/sync/dialog.rs), [view](../crates/grove-ui/src/shell/sync/dialog/view.rs), [transfer](../crates/grove-ui/src/shell/sync.rs) | Review snapshot, task-specific controls, confirmation and cancellable transfers |
 | App-level surfaces | [Menu](../crates/grove-app/src/menu.rs), [palette](../crates/grove-ui/src/views/palette.rs), [shortcuts](../crates/grove-ui/src/views/shortcuts.rs), [settings](../crates/grove-ui/src/views/settings.rs) | Native menu, Command and Dialog overlays, separate preferences window |
 
 Keep Git semantics in the existing services and adapters. Use the same action for equivalent menu, keyboard and toolbar paths. Do not add another dock, status strip or panel heading solely to duplicate a control already in context.

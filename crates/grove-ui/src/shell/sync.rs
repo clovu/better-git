@@ -2,6 +2,7 @@
 mod dialog;
 mod setup;
 use super::*;
+pub(super) use dialog::Entry;
 use gpui_kit::{
     PromptButton, PromptLevel,
     component::{WindowExt as _, input::InputState},

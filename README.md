@@ -43,7 +43,8 @@ Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Applicatio
 - Welcome offers **Initialize** and **Clone**, including recursive submodules. Use `⌘P` to find branches, tags or tracked files. Choosing a ref changes the history filter, not the checkout.
 - Use the branch **…** menu to switch, track, compare, merge or rebase. Use **Actions…** in History for reset, detached checkout, branch creation, cherry-pick and revert. `⌘`-click selects multiple commits.
 - In Changes, **Resolve…** opens read-only sides and an editable center. Inspect the base, navigate with `F7` / `⇧F7`, choose a side or combine in either order, then **Apply and mark resolved**. Continue the operation when all conflicts are staged. During a rebase the target branch is on the left.
-- **Sync** manages remotes, fetch, pull, branch and tag pushes. Push fetches first. Force pushes use the explicit remote tip from review, not the value after that fetch. **Commit & Push** commits locally first, then opens the push review. Cancelling or failing the push does not undo the commit.
+- Click the **Sync** cloud icon between Quick Open and Refresh. **Fetch** updates one or all remotes, optionally pruning stale tracking refs. **Pull** brings the named branch into the current branch using the selected strategy. Use **Remotes** to add a remote, change its URL or remove it. If none exists, Sync opens Add Remote first.
+- **Push** lets you choose a local branch, edit its remote destination and optionally set the upstream. **More** contains Push All Tags, Force Push with Lease and Delete Remote Branch. Push fetches first, but force and delete use the remote tip from review, not the value after that fetch. **Commit & Push** commits locally first, then opens Push. Cancelling or failing the push does not undo the commit.
 - Settings → Git controls fetch on open, pruning and preferred pull strategy. Git's configured credential helper and SSH agent handle authentication. Never embed passwords or tokens in URLs.
 
 ### Live refresh
@@ -85,7 +86,7 @@ Every existing client has a visible gap. We surveyed community discussions and m
 |---|---|
 | [01 · Product requirements](docs/01-product-requirements.md) | Positioning, users, functional and non-functional requirements, open questions |
 | [02 · Architecture](docs/02-architecture.md) | Crate layout, dependency rules, data flow, license compliance, decision records |
-| [03 · UI / UX design](docs/03-ui-design.md) | M2 workspaces, interactions, theme and shortcuts; proposals for later milestones |
+| [03 · UI / UX design](docs/03-ui-design.md) | Workspaces, Sync, theme, shortcuts and proposed workflows |
 | [04 · Storage model](docs/04-storage-model.md) | SQLite connection rules, schema, preferences file, credentials |
 | [05 · Roadmap](docs/05-roadmap.md) | Milestones, acceptance criteria, cut order, risks |
 | [Research: pain points](docs/research/pain-points.md) | Pain point categories and the capability ranking |

@@ -744,7 +744,7 @@ impl GroveShell {
                         shell.start_history_load(target.clone(), window, cx);
                     }
                     if push && result.is_ok() && shell.active_session().as_ref() == Some(&target) {
-                        shell.open_sync(window, cx);
+                        shell.open_sync(super::sync::Entry::CommitAndPush, window, cx);
                     }
                     shell.refresh_changes(target.clone(), window, cx);
                     shell.flush_refresh(&target, window, cx);

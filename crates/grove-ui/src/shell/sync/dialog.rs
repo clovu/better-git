@@ -1,57 +1,185 @@
-//! Commit & Push and the toolbar both use the same fresh, reviewable snapshot.
+//! Keep one review snapshot per dialog. Neither editing a destination nor the
+//! pre-push fetch can silently advance a force/delete lease.
+mod view;
 use super::*;
+use gpui_kit::component::{
+    IndexPath,
+    input::InputEvent,
+    select::{SearchableVec, SelectEvent, SelectState},
+};
 use grove_core::model::PullStrategy;
 
-#[derive(Clone)]
-struct Form {
-    shell: WeakEntity<GroveShell>,
-    session: Entity<RepoTabSession>,
-    refs: Rc<Vec<Ref>>,
-    remote: Entity<InputState>,
-    local: Entity<InputState>,
-    branch: Entity<InputState>,
-    url: Entity<InputState>,
+#[derive(Clone, Copy)]
+pub(in crate::shell) enum Entry {
+    Toolbar,
+    CommitAndPush,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Fetch,
+    Pull,
+    Push,
+    Remotes,
+    AddRemote,
+}
+
 #[derive(Clone, Copy)]
 enum Action {
-    Fetch(bool, bool),
-    Pull(PullStrategy),
-    Push(bool, bool),
+    Fetch,
+    Pull,
+    Push,
+    Force,
     Tags,
     Delete,
     Add,
     SetUrl,
     Remove,
 }
+
+type Picker = SelectState<SearchableVec<String>>;
+
+struct Form {
+    shell: WeakEntity<GroveShell>,
+    session: Entity<RepoTabSession>,
+    refs: Vec<Ref>,
+    page: Page,
+    remote: Entity<Picker>,
+    local: Entity<Picker>,
+    pull_from: Entity<InputState>,
+    push_to: Entity<InputState>,
+    new_name: Entity<InputState>,
+    new_url: Entity<InputState>,
+    replacement_url: Entity<InputState>,
+    all: bool,
+    prune: bool,
+    strategy: PullStrategy,
+    track: bool,
+    error: Option<&'static str>,
+}
+
+fn picker(items: Vec<String>, selected: &str, w: &mut Window, cx: &mut App) -> Entity<Picker> {
+    let index = items
+        .iter()
+        .position(|s| s == selected)
+        .map(|ix| IndexPath::default().row(ix));
+    let searchable = items.len() > 7;
+    cx.new(|cx| SelectState::new(SearchableVec::new(items), index, w, cx).searchable(searchable))
+}
+
+fn head(refs: &[Ref]) -> Option<&Ref> {
+    refs.iter()
+        .find(|r| r.is_head && r.kind == RefKind::LocalBranch)
+}
+
+fn destination<'a>(local: &'a Ref, remote: &str) -> &'a str {
+    local
+        .upstream
+        .as_deref()
+        .and_then(|u| u.strip_prefix(remote)?.strip_prefix('/'))
+        .unwrap_or(&local.short_name)
+}
+
 impl Form {
+    fn reset_push_target(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let target = self
+            .local_ref(cx)
+            .zip(self.remote.read(cx).selected_value())
+            .map_or("", |(local, remote)| destination(local, remote))
+            .to_owned();
+        self.push_to.update(cx, |f, cx| f.set_value(target, w, cx));
+    }
+
+    fn bind(&self, w: &mut Window, cx: &mut Context<Self>) {
+        // Pull always updates HEAD. Push may publish an entirely different local
+        // branch. Neither destination nor a replacement URL belongs to another remote.
+        cx.subscribe_in(&self.remote, w, |form, _, _: &SelectEvent<_>, w, cx| {
+            let branch = head(&form.refs)
+                .zip(form.remote.read(cx).selected_value())
+                .map_or("", |(current, remote)| destination(current, remote))
+                .to_owned();
+            form.pull_from
+                .update(cx, |f, cx| f.set_value(branch, w, cx));
+            form.reset_push_target(w, cx);
+            form.replacement_url
+                .update(cx, |f, cx| f.set_value("", w, cx));
+            form.track = false;
+            form.error = None;
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe_in(&self.local, w, |form, _, _: &SelectEvent<_>, w, cx| {
+            form.reset_push_target(w, cx);
+            form.track = false;
+            form.error = None;
+            cx.notify();
+        })
+        .detach();
+        for field in [
+            &self.pull_from,
+            &self.push_to,
+            &self.new_name,
+            &self.new_url,
+            &self.replacement_url,
+        ] {
+            cx.subscribe(field, |form, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    form.error = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
+    }
+
+    fn local_ref(&self, cx: &App) -> Option<&Ref> {
+        let name = self.local.read(cx).selected_value()?;
+        self.refs
+            .iter()
+            .find(|r| r.kind == RefKind::LocalBranch && &r.short_name == name)
+    }
+
+    // Use exactly the tracking ref shown in the Push preview for the lease.
+    fn tracking_tip(&self, dest: &str) -> Option<CommitId> {
+        self.refs
+            .iter()
+            .find(|r| r.kind == RefKind::RemoteBranch && r.short_name == dest)
+            .map(|r| r.target)
+    }
+
     fn request(&self, action: Action, cx: &App) -> Result<(Sync, Option<String>), &'static str> {
         let read = |f: &Entity<InputState>| f.read(cx).value().trim().to_owned();
-        let remote = read(&self.remote);
-        let branch = read(&self.branch);
-        let dest = format!("{remote}/{branch}");
-        let expected = || {
-            self.refs
-                .iter()
-                .find(|r| r.kind == RefKind::RemoteBranch && r.short_name == dest)
-                .map(|r| r.target)
-                .ok_or("Fetch and review the remote branch first.")
+        let remote = match action {
+            Action::Add => read(&self.new_name),
+            _ => self
+                .remote
+                .read(cx)
+                .selected_value()
+                .cloned()
+                .ok_or("sync.need_remote")?,
+        };
+        let target = |input| {
+            let branch = read(input);
+            if branch.is_empty() {
+                return Err("sync.need_branch");
+            }
+            let dest = format!("{remote}/{branch}");
+            Ok((branch, dest))
         };
         Ok(match action {
-            Action::Fetch(all, prune) => (
+            Action::Fetch => (
                 Sync::Fetch {
-                    remote: (!all).then_some(remote),
-                    prune,
+                    remote: (!self.all).then_some(remote),
+                    prune: self.prune,
                 },
                 None,
             ),
-            Action::Pull(strategy) => {
-                let current = self
-                    .refs
-                    .iter()
-                    .find(|r| r.kind == RefKind::LocalBranch && r.is_head)
-                    .ok_or("Check out a local branch before pulling.")?
-                    .clone();
-                let title = format!("Pull {dest} into {} · {strategy:?}?", current.short_name);
+            Action::Pull => {
+                let (branch, dest) = target(&self.pull_from)?;
+                let current = head(&self.refs).ok_or("sync.need_head")?.clone();
+                let strategy = self.strategy;
+                let method = AppState::global(cx).i18n.t(strategy_label(strategy));
+                let title = format!("Pull {dest} into {} · {method}?", current.short_name);
                 (
                     Sync::Pull {
                         remote,
@@ -62,19 +190,24 @@ impl Form {
                     Some(title),
                 )
             }
-            Action::Push(force, track) => {
-                let name = read(&self.local);
-                let local = self
-                    .refs
-                    .iter()
-                    .find(|r| r.kind == RefKind::LocalBranch && r.short_name == name)
-                    .ok_or("Enter an existing local branch.")?
-                    .clone();
-                let lease = force.then(expected).transpose()?;
+            Action::Push | Action::Force => {
+                let (branch, dest) = target(&self.push_to)?;
+                let local = self.local_ref(cx).ok_or("sync.need_local")?.clone();
+                let name = &local.short_name;
+                let lease = if matches!(action, Action::Force) {
+                    Some(self.tracking_tip(&dest).ok_or("sync.need_tip")?)
+                } else {
+                    None
+                };
                 let verb = lease
                     .map(|id| format!("Replace {} with", id.short_hex()))
                     .unwrap_or_else(|| "Push".into());
-                let title = format!("{verb} {name} ({}) → {dest}?", local.target.short_hex());
+                let track = self.track;
+                let suffix = if track { " and set upstream" } else { "" };
+                let title = format!(
+                    "{verb} {name} ({}) → {dest}{suffix}?",
+                    local.target.short_hex()
+                );
                 (
                     Sync::Push {
                         remote,
@@ -91,7 +224,8 @@ impl Form {
                 (Sync::Tags(remote), Some(title))
             }
             Action::Delete => {
-                let expected = expected()?;
+                let (branch, dest) = target(&self.push_to)?;
+                let expected = self.tracking_tip(&dest).ok_or("sync.need_tip")?;
                 (
                     Sync::Delete {
                         remote,
@@ -104,103 +238,64 @@ impl Form {
                     )),
                 )
             }
-            Action::Add => (Sync::Add(remote, read(&self.url)), None),
             Action::SetUrl => {
+                let url = read(&self.replacement_url);
+                if url.is_empty() {
+                    return Err("sync.need_url");
+                }
                 let title = format!("Change the URL for {remote}?");
-                (Sync::SetUrl(remote, read(&self.url)), Some(title))
+                (Sync::SetUrl(remote, url), Some(title))
             }
             Action::Remove => {
                 let title = format!("Remove {remote} and its tracking refs?");
                 (Sync::Remove(remote), Some(title))
             }
+            Action::Add => {
+                let url = read(&self.new_url);
+                if remote.is_empty() || url.is_empty() {
+                    return Err("sync.need_address");
+                }
+                (Sync::Add(remote, url), None)
+            }
         })
     }
-    fn action(&self, id: &'static str, label: &'static str, action: Action) -> impl IntoElement {
-        let form = self.clone();
-        button(id).label(label).on_click(move |_, w, cx| {
-            let _ = form.shell.update(cx, |shell, cx| {
-                if shell.active_session().as_ref() != Some(&form.session) {
-                    return;
-                }
-                match form.request(action, cx) {
-                    Ok((request, review)) => {
-                        w.close_dialog(cx);
-                        shell.run_sync(form.session.clone(), request, review, w, cx);
-                    }
-                    Err(msg) => shell.show_git_error(
-                        grove_core::Error::Config {
-                            message: msg.into(),
-                        },
-                        w,
-                        cx,
-                    ),
-                }
-            });
-        })
-    }
-    fn render(&self, prefs: &grove_core::model::GitPreferences) -> impl IntoElement {
-        use Action::*;
-        let row = || h_flex().gap(px(8.));
-        let prune = prefs.prune_on_fetch;
-        let mut pull = row().child("Pull into HEAD");
-        let mut strategies = [
-            ("pull-merge", "Merge…", PullStrategy::Merge),
-            ("pull-rebase", "Rebase…", PullStrategy::Rebase),
-            ("pull-ff", "FF only…", PullStrategy::FfOnly),
-        ];
-        strategies.sort_by_key(|(_, _, strategy)| *strategy != prefs.default_pull);
-        for (id, label, strategy) in strategies {
-            pull = pull.child(self.action(id, label, Pull(strategy)));
-        }
-        v_flex()
-            .gap(px(10.))
-            .child("Remote")
-            .child(Input::new(&self.remote))
-            .child(
-                row()
-                    .child(self.action(
-                        "fetch",
-                        if prune { "Fetch + prune" } else { "Fetch" },
-                        Fetch(false, prune),
-                    ))
-                    .child(self.action(
-                        "fetch-alt",
-                        if prune { "Fetch" } else { "Fetch + prune" },
-                        Fetch(false, !prune),
-                    ))
-                    .child(self.action("fetch-all", "Fetch all", Fetch(true, false)))
-                    .child(self.action("fetch-prune-all", "Fetch all + prune", Fetch(true, true))),
-            )
-            .child("Local branch (push source)  →  Remote branch (push or pull)")
-            .child(
-                row()
-                    .child(div().flex_1().child(Input::new(&self.local)))
-                    .child(div().flex_1().child(Input::new(&self.branch))),
-            )
-            .child(pull)
-            .child(
-                row()
-                    .child(self.action("push", "Push…", Push(false, false)))
-                    .child(self.action("publish", "Push & track…", Push(false, true)))
-                    .child(self.action("push-tags", "Push tags…", Tags)),
-            )
-            .child(
-                row()
-                    .child(self.action("lease", "Force with lease…", Push(true, false)))
-                    .child(self.action("delete-remote-branch", "Delete remote branch…", Delete)),
-            )
-            .child("Manage remote · use the name above")
-            .child(Input::new(&self.url))
-            .child(
-                row()
-                    .child(self.action("remote-add", "Add", Add))
-                    .child(self.action("remote-url", "Change URL…", SetUrl))
-                    .child(self.action("remote-remove", "Remove…", Remove)),
-            )
+
+    fn submit(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
+        let (request, review) = match self.request(action, cx) {
+            Ok(request) => request,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
+        let _ = self.shell.update(cx, |shell, cx| {
+            if shell.active_session().as_ref() != Some(&self.session)
+                || self.session.read(cx).changes.writing
+            {
+                return;
+            }
+            w.close_dialog(cx);
+            shell.run_sync(self.session.clone(), request, review, w, cx);
+        });
     }
 }
+
+fn strategy_label(strategy: PullStrategy) -> &'static str {
+    match strategy {
+        PullStrategy::Merge => "sync.merge",
+        PullStrategy::Rebase => "sync.rebase",
+        PullStrategy::FfOnly => "sync.ff_only",
+    }
+}
+
 impl GroveShell {
-    pub(in crate::shell) fn open_sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn open_sync(
+        &mut self,
+        entry: Entry,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(session) = self.active_session() else {
             return;
         };
@@ -220,6 +315,7 @@ impl GroveShell {
             let _ = this.update_in(cx, |shell, w, cx| {
                 if shell.active_session().as_ref() != Some(&session)
                     || session.read(cx).changes.writing
+                    || w.has_active_dialog(cx)
                 {
                     return;
                 }
@@ -227,44 +323,90 @@ impl GroveShell {
                     Ok(x) => x,
                     Err(e) => return shell.show_git_error(e, w, cx),
                 };
-                let current = refs
+                let current = head(&refs);
+                let upstream = current.and_then(|r| r.upstream.as_deref());
+                let remote = remotes
                     .iter()
-                    .find(|r| r.is_head && r.kind == RefKind::LocalBranch);
-                let name = current.map_or("", |r| r.short_name.as_str());
-                let (remote, branch) = current
-                    .and_then(|r| r.upstream.as_deref())
-                    .and_then(|u| u.split_once('/'))
-                    .unwrap_or_else(|| {
-                        (
-                            remotes
-                                .iter()
-                                .find(|n| *n == "origin")
-                                .or(remotes.first())
-                                .map_or("origin", String::as_str),
-                            name,
-                        )
-                    });
-                let form = Form {
-                    shell: cx.weak_entity(),
-                    session,
-                    remote: field(remote, "Remote name", w, cx),
-                    local: field(name, "Local branch", w, cx),
-                    branch: field(branch, "Remote branch", w, cx),
-                    url: field("", "SSH / HTTPS URL or local path", w, cx),
-                    refs: Rc::new(refs),
-                };
-                let title = format!(
-                    "Sync · {}",
-                    if remotes.is_empty() {
-                        "Add a remote".into()
-                    } else {
-                        remotes.join(", ")
+                    .filter(|n| {
+                        upstream.is_some_and(|u| {
+                            u.strip_prefix(n.as_str())
+                                .is_some_and(|b| b.starts_with('/'))
+                        })
+                    })
+                    .max_by_key(|n| n.len())
+                    .or_else(|| remotes.iter().find(|n| *n == "origin"))
+                    .or(remotes.first())
+                    .cloned()
+                    .unwrap_or_default();
+                let branch = current.map_or("", |r| destination(r, &remote));
+                let page = if remotes.is_empty() {
+                    Page::AddRemote
+                } else {
+                    match entry {
+                        Entry::Toolbar => Page::Fetch,
+                        Entry::CommitAndPush => Page::Push,
                     }
+                };
+                let locals = refs
+                    .iter()
+                    .filter(|r| r.kind == RefKind::LocalBranch)
+                    .map(|r| r.short_name.clone())
+                    .collect();
+                let local = picker(locals, current.map_or("", |r| &r.short_name), w, cx);
+                let pull_from = field(branch, "Remote branch", w, cx);
+                let push_to = field(branch, "Remote branch", w, cx);
+                let remote = picker(remotes, &remote, w, cx);
+                let new_name = field(
+                    if page == Page::AddRemote {
+                        "origin"
+                    } else {
+                        ""
+                    },
+                    "Remote name",
+                    w,
+                    cx,
                 );
+                let new_url = field("", "SSH / HTTPS URL or local path", w, cx);
+                let replacement_url = field("", "SSH / HTTPS URL or local path", w, cx);
+                let prefs = &AppState::global(cx).prefs.git;
+                let (prune, strategy) = (prefs.prune_on_fetch, prefs.default_pull);
+                let title = session.read(cx).record.name.clone();
+                let shell = cx.weak_entity();
+                let form = cx.new(|cx| {
+                    let form = Form {
+                        shell,
+                        session,
+                        refs,
+                        page,
+                        remote,
+                        local,
+                        pull_from,
+                        push_to,
+                        new_name,
+                        new_url,
+                        replacement_url,
+                        all: false,
+                        prune,
+                        strategy,
+                        track: false,
+                        error: None,
+                    };
+                    form.bind(w, cx);
+                    form
+                });
                 w.open_dialog(cx, move |d, _, cx| {
-                    d.title(title.clone())
-                        .w(px(525.))
-                        .child(form.render(&AppState::global(cx).prefs.git))
+                    let app = AppState::global(cx);
+                    d.centered()
+                        .w(px(516.))
+                        .p(px(20.))
+                        .title(
+                            h_flex()
+                                .gap(px(10.))
+                                .pr(px(30.))
+                                .child(app.i18n.t("sync.title").to_owned())
+                                .child(metadata(&app.active_theme).truncate().child(title.clone())),
+                        )
+                        .child(form.clone())
                 });
             });
         })

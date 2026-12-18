@@ -1192,7 +1192,7 @@ fn sync_window(cx: &mut TestAppContext) {
     let (tx, _rx) = std::sync::mpsc::channel();
     bridge.1.set(tx).unwrap();
     init_app(cx, dir.path(), bridge, Some(repo.clone()));
-    let window = cx.open_window(size(px(1360.), px(920.)), |w, cx| {
+    let window = cx.open_window(size(px(960.), px(600.)), |w, cx| {
         let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
         Root::new(view, w, cx)
     });
@@ -1206,20 +1206,75 @@ fn sync_window(cx: &mut TestAppContext) {
         cx.run_until_parked();
     };
     click(cx, "open-sync");
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        assert!(w.try_find("fetch").is_some());
+        assert!(w.try_find("push").is_none());
+        assert!(w.try_find("remote-remove").is_none());
+    })
+    .unwrap();
+    click(cx, "sync-remotes");
+    click(cx, "sync-add");
+    click(cx, "sync-back");
+    click(cx, "sync-push");
     click(cx, "push");
+    assert!(cx.pending_prompt().unwrap().0.contains("origin/main"));
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
     assert!(git(&["ls-remote", "origin"]).is_empty());
     click(cx, "open-sync");
-    click(cx, "publish");
+    click(cx, "sync-push");
+    click(cx, "push-track");
+    click(cx, "push");
+    assert!(cx.pending_prompt().unwrap().0.contains("set upstream"));
     cx.simulate_prompt_answer("Proceed");
     cx.run_until_parked();
     assert_eq!(git(&["rev-parse", "HEAD"]), git(&["rev-parse", "@{u}"]));
     assert!(git(&["ls-remote", "origin"]).contains("refs/heads/main"));
     click(cx, "open-sync");
-    click(cx, "fetch-prune-all");
+    click(cx, "fetch-all");
+    click(cx, "fetch-prune");
+    click(cx, "fetch");
     assert!(cx.pending_prompt().is_none());
+    click(cx, "open-sync");
+    click(cx, "sync-pull");
+    click(cx, "pull-ff");
+    click(cx, "pull");
+    assert!(
+        cx.pending_prompt()
+            .unwrap()
+            .0
+            .contains("origin/main into main · Fast-forward only")
+    );
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
     let remote_tip = git(&["rev-parse", "@{u}"]);
+    // Secondary commands still require explicit review and use the visible tip.
+    for (steps, expected) in [
+        (1, "Push all local tags to origin?"),
+        (2, "Replace "),
+        (3, "Delete remote branch origin/main at "),
+    ] {
+        click(cx, "open-sync");
+        click(cx, "sync-push");
+        click(cx, "sync-more");
+        cx.update_window(window.into(), |_, w, cx| {
+            for _ in 0..steps {
+                w.press("down", cx);
+            }
+            w.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let prompt = cx.pending_prompt().unwrap().0;
+        assert!(prompt.starts_with(expected), "{prompt}");
+        if steps > 1 {
+            assert!(prompt.contains(&remote_tip[..7]), "{prompt}");
+        }
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+    }
+    assert!(git(&["ls-remote", "origin"]).contains(remote_tip.trim()));
     fs::write(repo.join("to-publish"), "local work").unwrap();
     git(&["add", "to-publish"]);
     git(&[
@@ -1246,4 +1301,135 @@ fn sync_window(cx: &mut TestAppContext) {
     assert_eq!(git(&["rev-parse", "@{u}"]), remote_tip);
     assert_eq!(git(&["show", "HEAD:to-publish"]), "local work");
     assert!(git(&["status", "--porcelain"]).is_empty());
+}
+
+#[gpui_kit::test]
+fn sync_setup_and_branch_selection(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(&["commit", "--allow-empty", "-qm", "setup"]);
+    git(&["branch", "topic/one"]);
+    let bare = dir.path().join("local.git");
+    git(&["init", "-q", "--bare", bare.to_str().unwrap()]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let window = cx.open_window(size(px(960.), px(600.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let interact = |cx: &mut TestAppContext, f: &dyn Fn(&mut Window, &mut App)| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            f(w, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let click = |cx: &mut TestAppContext, id: &'static str| interact(cx, &|w, cx| w.click(id, cx));
+    click(cx, "open-sync");
+    interact(cx, &|w, cx| {
+        assert!(w.try_find("sync-push").is_none());
+        assert_eq!(w.find("remote-add").disabled(), Some(true));
+        w.click("sync-url", cx);
+        w.input(bare.to_str().unwrap(), cx);
+    });
+    click(cx, "remote-add");
+    assert_eq!(
+        git(&["remote", "get-url", "origin"]).trim(),
+        bare.to_str().unwrap()
+    );
+    click(cx, "open-sync");
+    click(cx, "sync-push");
+    click(cx, "push-from");
+    interact(cx, &|w, cx| {
+        w.press("down", cx);
+        w.press("enter", cx);
+    });
+    click(cx, "push");
+    let prompt = cx.pending_prompt().unwrap().0;
+    assert!(
+        prompt.contains("Push topic/one (") && prompt.contains("origin/topic/one"),
+        "{prompt}"
+    );
+    cx.simulate_prompt_answer("Cancel");
+    cx.run_until_parked();
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "main");
+    assert!(git(&["ls-remote", "origin"]).is_empty());
+}
+
+#[gpui_kit::test]
+fn sync_remote_destinations(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let (repo, git) = demo_repo(dir.path());
+    git(&["symbolic-ref", "HEAD", "refs/heads/editor"]);
+    git(&["commit", "--allow-empty", "-qm", "initial"]);
+    let fork = dir.path().join("fork.git");
+    let origin = dir.path().join("origin.git");
+    for path in [&fork, &origin] {
+        git(&["init", "-q", "--bare", path.to_str().unwrap()]);
+    }
+    git(&["remote", "add", "origin", origin.to_str().unwrap()]);
+    git(&["remote", "add", "fork", fork.to_str().unwrap()]);
+    git(&["push", "-qu", "origin", "editor:review/jane"]);
+
+    git(&["branch", "topic"]);
+    git(&["push", "-qu", "fork", "topic:preview"]);
+    let bridge = Arc::new(Bridge::default());
+    let (tx, _rx) = std::sync::mpsc::channel();
+    bridge.1.set(tx).unwrap();
+    init_app(cx, dir.path(), bridge, Some(repo));
+    let window = cx.open_window(size(px(960.), px(600.)), |w, cx| {
+        let view = cx.new(|cx| GroveShell::new(w, cx, Instant::now()));
+        Root::new(view, w, cx)
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    let select = |cx: &mut TestAppContext, picker: &'static str, key: &'static str| {
+        cx.update_window(window.into(), |_, w, cx| {
+            w.render_frame(cx);
+            w.click(picker, cx);
+            w.render_frame(cx);
+            w.press(key, cx);
+            w.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+
+    for (page, submit, expected) in [
+        ("sync-push", "push", "fork/editor"),
+        ("sync-push", "push", "fork/preview"),
+        ("sync-pull", "pull", "fork/editor into editor"),
+        ("sync-pull", "pull", "origin/review/jane into editor"),
+    ] {
+        click(cx, "open-sync");
+        click(cx, "sync-push");
+        click(cx, "push-track");
+        if expected != "fork/editor" {
+            select(cx, "push-from", "down");
+        }
+        select(cx, "sync-remote", "up");
+        if expected.starts_with("origin/") {
+            select(cx, "sync-remote", "down");
+        }
+        click(cx, page);
+        click(cx, submit);
+        let prompt = cx.pending_prompt().unwrap().0;
+        assert!(prompt.contains(expected), "{prompt}");
+        assert!(!prompt.contains("set upstream"), "{prompt}");
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+    }
+    assert_eq!(git(&["branch", "--show-current"]).trim(), "editor");
 }

@@ -2,6 +2,7 @@
 use super::*;
 use crate::widgets::{icon_button, segment, segments};
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::resizable::{h_resizable, resizable_panel, v_resizable};
 
 #[derive(Default)]
@@ -314,9 +315,15 @@ impl GroveShell {
                         .on_click(cx.listener(|shell, _, w, cx| shell.quick_open(w, cx))),
                 )
                 .child(
-                    button("open-sync")
-                        .label("Sync")
-                        .on_click(cx.listener(|shell, _, w, cx| shell.open_sync(w, cx))),
+                    icon_button(
+                        "open-sync",
+                        IconName::CloudSync,
+                        i.t("sync.tooltip").to_owned(),
+                    )
+                    .disabled(s.changes.writing)
+                    .on_click(
+                        cx.listener(|shell, _, w, cx| shell.open_sync(sync::Entry::Toolbar, w, cx)),
+                    ),
                 )
                 .child(
                     icon_button("refresh", IconName::RefreshCw, "Refresh  ⌘R")
