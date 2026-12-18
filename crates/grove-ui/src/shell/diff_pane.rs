@@ -5,7 +5,7 @@ use gpui_kit::assets::IconName;
 use std::rc::Rc;
 
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::diff::{Diff, DiffLinePosition, DiffMode, DiffSide};
+use gpui_kit::component::diff::{Diff, DiffFile, DiffLinePosition, DiffMode, DiffSide};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::{
@@ -25,6 +25,16 @@ use crate::theme::to_hsla;
 pub type DiffActionCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub type HunkCallback = Rc<dyn Fn(usize, &mut App)>;
+
+pub(super) fn parse_files(diff: &DiffData, path: Option<&str>) -> Vec<DiffFile> {
+    diff.files
+        .iter()
+        .filter(|file| path.is_none_or(|path| file.file.path == path))
+        .filter(|file| !file.patch.trim().is_empty())
+        .filter_map(|file| DiffFile::parse(&file.patch).ok())
+        .flatten()
+        .collect()
+}
 
 pub struct DiffPaneCallbacks {
     pub on_hunk: Option<HunkCallback>,
@@ -311,11 +321,14 @@ fn render_change_ruler(
             let top_pct = ((section as f32 + mark.start_ratio) * 100.0 / count).clamp(0.0, 98.5);
             let height_pct =
                 ((mark.end_ratio - mark.start_ratio) * 100.0 / count).clamp(1.5, 100.0 - top_pct);
-            let target_line = fd
-                .hunks
-                .get(mark.hunk_index)
-                .map(|h| h.new_start.max(1) as usize)
-                .unwrap_or(1);
+            let Some(hunk) = fd.hunks.get(mark.hunk_index) else {
+                continue;
+            };
+            let (side, line) = if hunk.new_lines == 0 {
+                (DiffSide::Original, hunk.old_start)
+            } else {
+                (DiffSide::Modified, hunk.new_start)
+            };
             let path_str = fd.file.path.clone();
             let state_for_click = diff_state.clone();
             let on_hunk = on_hunk.clone();
@@ -339,8 +352,8 @@ fn render_change_ruler(
                         }
                         let pos = DiffLinePosition::new(
                             SharedString::from(path_str.clone()),
-                            DiffSide::Modified,
-                            target_line,
+                            side,
+                            line.max(1) as usize,
                         );
                         state_for_click.update(cx, |s, cx| {
                             s.scroll_to_line(pos, cx);

@@ -470,7 +470,9 @@ impl GitReader for Git2Reader {
             let (path, old_path) = extract_delta_paths(&delta, kind);
             let is_binary = !is_submodule && delta_is_binary(&git_repo, &delta);
 
-            let (additions, deletions) = if is_submodule || is_binary {
+            let (additions, deletions) = if is_submodule {
+                submodule_stats(&delta)
+            } else if is_binary {
                 (0, 0)
             } else {
                 match Patch::from_diff(&git_diff, idx) {
@@ -685,8 +687,6 @@ fn collect_diff(
 
     let num_deltas = git_diff.deltas().len();
     let mut files = Vec::new();
-    let mut total_additions = 0u32;
-    let mut total_deletions = 0u32;
 
     for idx in 0..num_deltas {
         let Some(delta) = git_diff.get_delta(idx) else {
@@ -708,36 +708,13 @@ fn collect_diff(
             continue;
         }
 
-        let old_oid_raw = delta.old_file().id();
-        let new_oid_raw = delta.new_file().id();
-
         if is_submodule {
-            let old_oid = (!old_oid_raw.is_zero())
-                .then(|| oid_to_commit_id(old_oid_raw))
-                .transpose()?;
-            let new_oid = (!new_oid_raw.is_zero())
-                .then(|| oid_to_commit_id(new_oid_raw))
-                .transpose()?;
-            let patch = synthesize_submodule_patch(&path, old_oid.as_ref(), new_oid.as_ref());
-            files.push(FileDiff {
-                file: ChangedFile {
-                    path,
-                    old_path,
-                    kind,
-                    additions: u32::from(new_oid.is_some()),
-                    deletions: u32::from(old_oid.is_some()),
-                    is_binary: false,
-                    is_submodule: true,
-                },
-                patch,
-                hunks: Vec::new(),
-                ruler_marks: Vec::new(),
-                total_new_lines: 1,
-                hint: Some(FileSpecialHint::SubmodulePointer { old_oid, new_oid }),
-            });
+            files.push(submodule_diff(&delta, path, old_path)?);
             continue;
         }
 
+        let old_oid_raw = delta.old_file().id();
+        let new_oid_raw = delta.new_file().id();
         let old_blob = (!old_oid_raw.is_zero())
             .then(|| git_repo.find_blob(old_oid_raw).ok())
             .flatten();
@@ -841,8 +818,6 @@ fn collect_diff(
             .map_err(|err| git_err("compute patch line stats", err))?;
         let additions = adds as u32;
         let deletions = dels as u32;
-        total_additions = total_additions.saturating_add(additions);
-        total_deletions = total_deletions.saturating_add(deletions);
 
         let num_hunks = patch.num_hunks();
         let mut hunks = Vec::with_capacity(num_hunks);
@@ -916,6 +891,12 @@ fn collect_diff(
         });
     }
 
+    let (total_additions, total_deletions) = files.iter().fold((0u32, 0u32), |(adds, dels), fd| {
+        (
+            adds.saturating_add(fd.file.additions),
+            dels.saturating_add(fd.file.deletions),
+        )
+    });
     Ok(Diff {
         worktree: None,
         files,
@@ -1150,20 +1131,67 @@ fn delta_is_binary(repo: &Repository, delta: &DiffDelta<'_>) -> bool {
     false
 }
 
-fn synthesize_submodule_patch(
-    path: &str,
-    old_oid: Option<&CommitId>,
-    new_oid: Option<&CommitId>,
-) -> String {
-    let mut out =
-        format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n");
-    if let Some(old) = old_oid {
-        out.push_str(&format!("-Subproject commit {old}\n"));
+fn submodule_stats(delta: &DiffDelta<'_>) -> (u32, u32) {
+    let old = delta.old_file().id();
+    let new = delta.new_file().id();
+    if old == new {
+        return (0, 0);
     }
-    if let Some(new) = new_oid {
-        out.push_str(&format!("+Subproject commit {new}\n"));
+    (u32::from(!new.is_zero()), u32::from(!old.is_zero()))
+}
+
+fn submodule_diff(
+    delta: &DiffDelta<'_>,
+    path: String,
+    old_path: Option<String>,
+) -> Result<FileDiff> {
+    let pointer = |id: Oid| (!id.is_zero()).then(|| oid_to_commit_id(id)).transpose();
+    let old_oid = pointer(delta.old_file().id())?;
+    let new_oid = pointer(delta.new_file().id())?;
+    let (additions, deletions) = submodule_stats(delta);
+    let mut patch = String::new();
+    let mut hunks = Vec::new();
+    if old_oid != new_oid {
+        let (header, kind) = match (old_oid, new_oid) {
+            (None, _) => ("@@ -0,0 +1 @@", RulerMarkKind::Added),
+            (_, None) => ("@@ -1 +0,0 @@", RulerMarkKind::Deleted),
+            _ => ("@@ -1 +1 @@", RulerMarkKind::Modified),
+        };
+        patch = format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n{header}\n");
+        if let Some(old) = old_oid {
+            patch.push_str(&format!("-Subproject commit {old}\n"));
+        }
+        if let Some(new) = new_oid {
+            patch.push_str(&format!("+Subproject commit {new}\n"));
+        }
+        hunks.push(DiffHunkSummary {
+            header: header.into(),
+            old_start: deletions,
+            old_lines: deletions,
+            new_start: additions,
+            new_lines: additions,
+            additions,
+            deletions,
+            kind,
+        });
     }
-    out
+    let total_new_lines = u32::from(new_oid.is_some());
+    Ok(FileDiff {
+        file: ChangedFile {
+            path,
+            old_path,
+            kind: FileChangeKind::Submodule,
+            additions,
+            deletions,
+            is_binary: false,
+            is_submodule: true,
+        },
+        patch,
+        ruler_marks: compute_ruler_marks(&hunks, total_new_lines),
+        hunks,
+        total_new_lines,
+        hint: Some(FileSpecialHint::SubmodulePointer { old_oid, new_oid }),
+    })
 }
 
 fn count_lines(bytes: &[u8]) -> u32 {
@@ -1221,6 +1249,51 @@ mod tests {
             args,
             String::from_utf8_lossy(&out.stderr)
         );
+    }
+
+    #[test]
+    fn submodule_counts_agree_across_history_and_diff() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        run_git(root, &["init", "-b", "main"]);
+        let repo = SystemGitEnvironment.discover_repo(root).unwrap();
+        let reader = Git2Reader;
+        for (step, pointer, expected) in [
+            ("add", Some("1"), (1, 0)),
+            ("update", Some("2"), (1, 1)),
+            ("delete", None, (0, 1)),
+        ] {
+            if let Some(digit) = pointer {
+                let entry = format!("160000,{},vendor/library", digit.repeat(40));
+                run_git(root, &["update-index", "--add", "--cacheinfo", &entry]);
+            } else {
+                run_git(root, &["update-index", "--force-remove", "vendor/library"]);
+            }
+            fs::write(root.join("log"), format!("{step}\n")).unwrap();
+            run_git(root, &["add", "log"]);
+            run_git(root, &["commit", "-m", step]);
+            let head = reader.head_oid(&repo).unwrap().unwrap();
+            let details = reader.commit_details(&repo, &head).unwrap();
+            let link = details.files.iter().find(|f| f.is_submodule).unwrap();
+            assert_eq!((link.additions, link.deletions), expected, "{step}");
+            let scoped = DiffSpec::for_commit_file(head, None, Some(link.path.clone()));
+            let one = reader.diff(&repo, &scoped).unwrap();
+            assert_eq!(&one.files[0].file, link);
+            assert_eq!((one.total_additions, one.total_deletions), expected);
+            let file = &one.files[0];
+            assert_eq!(file.hunks.len(), 1);
+            let hunk = &file.hunks[0];
+            assert_eq!((hunk.new_lines, hunk.old_lines), expected);
+            assert!(file.patch.contains(&hunk.header));
+            assert_eq!(file.ruler_marks.len(), 1);
+            assert_eq!(file.ruler_marks[0].kind, hunk.kind);
+            let all = reader
+                .diff(&repo, &DiffSpec::for_commit_file(head, None, None))
+                .unwrap();
+            assert_eq!(all.total_additions, expected.0 + 1);
+            assert_eq!(all.files.iter().map(|f| f.hunks.len()).sum::<usize>(), 2);
+            assert_eq!(all.total_deletions, expected.1 + u32::from(step != "add"));
+        }
     }
 
     #[test]

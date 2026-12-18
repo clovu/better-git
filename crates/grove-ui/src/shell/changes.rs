@@ -7,7 +7,6 @@ use crate::widgets::{
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::ButtonVariants as _;
-use gpui_kit::component::diff::DiffFile;
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable as _, h_flex, v_flex};
@@ -909,13 +908,7 @@ impl GroveShell {
                             Ok(diff) if state.diff.as_ref() == Some(&diff) => {}
                             Ok(diff) => {
                                 state.hunk = 0;
-                                let files = diff
-                                    .files
-                                    .iter()
-                                    .filter(|f| f.hint.is_none() && !f.patch.is_empty())
-                                    .filter_map(|f| DiffFile::parse(&f.patch).ok())
-                                    .flatten()
-                                    .collect::<Vec<_>>();
+                                let files = super::diff_pane::parse_files(&diff, None);
                                 state
                                     .diff_state
                                     .update(cx, |diff, cx| diff.set_files(files, cx));

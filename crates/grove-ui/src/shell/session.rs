@@ -524,22 +524,11 @@ impl RepoTabSession {
     }
 
     pub fn sync_diff_files(&mut self, cx: &mut Context<Self>) {
-        let mut parsed_files = Vec::new();
-        if let Some(diff) = &self.current_diff {
-            for file_diff in &diff.files {
-                if let Some(target_path) = &self.selected_file_path
-                    && &file_diff.file.path != target_path
-                {
-                    continue;
-                }
-                if file_diff.hint.is_none()
-                    && !file_diff.patch.trim().is_empty()
-                    && let Ok(mut parsed) = DiffFile::parse(&file_diff.patch)
-                {
-                    parsed_files.append(&mut parsed);
-                }
-            }
-        }
+        let parsed_files = self
+            .current_diff
+            .as_ref()
+            .map(|diff| super::diff_pane::parse_files(diff, self.selected_file_path.as_deref()))
+            .unwrap_or_default();
         self.diff_state.update(cx, |state, cx| {
             state.set_files(parsed_files, cx);
         });

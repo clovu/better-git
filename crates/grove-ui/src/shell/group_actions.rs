@@ -320,12 +320,14 @@ pub(super) fn render_preview(
             .flex_shrink_0();
         let mut omitted = 0;
         for fd in &diff.files {
+            if !fd.patch.trim().is_empty() {
+                continue;
+            }
             let key = match fd.hint {
                 Some(FileSpecialHint::Binary { .. }) => "diff.binary.title",
                 Some(FileSpecialHint::TooLarge { .. }) => "diff.large.title",
                 Some(FileSpecialHint::SubmodulePointer { .. }) => "diff.submodule.title",
-                None if fd.patch.trim().is_empty() => "diff.identical.title",
-                None => continue,
+                None => "diff.identical.title",
             };
             notes = notes.child(
                 metadata(theme)
