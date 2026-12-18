@@ -137,6 +137,22 @@ impl ChangesState {
     /// group and path, following the path alone only when it moves groups.
     pub(super) fn apply_snapshot(&mut self, snapshot: ChangesSnapshot) -> bool {
         let rows = &snapshot.rows;
+        if std::mem::take(&mut self.reveal_conflict)
+            && let Some(ix) = rows
+                .iter()
+                .position(|row| row.group == ChangeGroup::Conflicted)
+        {
+            self.tree.reveal(&rows[ix]);
+            self.preview_group = None;
+            self.force_large = false;
+            self.scope = rows[ix].scope();
+            self.snapshot = Some(snapshot);
+            self.selected = Some(ix);
+            self.anchor = Some(ix);
+            self.marks.clear();
+            self.scroll_to_selection();
+            return false;
+        }
         if let Some(group) = self.preview_group {
             if rows.iter().any(|file| file.group == group) {
                 self.snapshot = Some(snapshot);

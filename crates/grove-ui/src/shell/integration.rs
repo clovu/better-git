@@ -65,6 +65,20 @@ fn prompt(request: &Integration) -> Option<(String, String, &'static str)> {
 }
 
 impl GroveShell {
+    pub(super) fn review_conflicts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.active_session() else {
+            return;
+        };
+        session.update(cx, |tab, _| tab.changes.reveal_conflict = true);
+        if self.shared.workspace_mode.get() == WorkspaceMode::Changes {
+            self.show_diff(window, cx);
+            self.focus_area(FocusArea::MainList, window, cx);
+            self.refresh_changes(session, window, cx);
+        } else {
+            self.set_workspace_mode(WorkspaceMode::Changes, window, cx);
+        }
+    }
+
     pub(super) fn operation_bar(&self, cx: &Context<Self>) -> Option<Div> {
         let session = self.active_session()?;
         let s = session.read(cx);
@@ -88,9 +102,7 @@ impl GroveShell {
                         }
                     ))
                     .on_click(move |_, w, cx| {
-                        let _ = weak.update(cx, |shell, cx| {
-                            shell.set_workspace_mode(WorkspaceMode::Changes, w, cx)
-                        });
+                        let _ = weak.update(cx, |shell, cx| shell.review_conflicts(w, cx));
                     }),
             );
         }
@@ -194,8 +206,12 @@ impl GroveShell {
                         }
                         s.watch.pending.changes = true;
                     });
-                    if (conflicted || squash) && shell.active_session().as_ref() == Some(&session) {
-                        shell.set_workspace_mode(WorkspaceMode::Changes, w, cx);
+                    if shell.active_session().as_ref() == Some(&session) {
+                        if conflicted && (!resolving || result.is_ok()) {
+                            shell.review_conflicts(w, cx);
+                        } else if squash {
+                            shell.set_workspace_mode(WorkspaceMode::Changes, w, cx);
+                        }
                     }
                     if resolving
                         && result.is_ok()

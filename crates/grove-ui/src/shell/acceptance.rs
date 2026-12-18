@@ -1039,7 +1039,8 @@ fn integration_window(cx: &mut TestAppContext) {
         Root::new(view, w, cx)
     });
     cx.run_until_parked();
-    let session = cx.read(|cx| shell.unwrap().read(cx).active_session().unwrap());
+    let shell = shell.unwrap();
+    let session = cx.read(|cx| shell.read(cx).active_session().unwrap());
     let click = |cx: &mut TestAppContext, id: &'static str| {
         cx.update_window(window.into(), |_, w, cx| {
             w.render_frame(cx);
@@ -1077,9 +1078,39 @@ fn integration_window(cx: &mut TestAppContext) {
     click(cx, "merge-commit");
     cx.simulate_prompt_answer("Merge");
     cx.run_until_parked();
-    cx.update_window(window.into(), |_, w, cx| {
-        w.render_frame(cx);
-        w.click(("resolve-file", 0usize), cx);
+    click(cx, "tree");
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        window.click(
+            (
+                "drop-group",
+                grove_core::model::ChangeGroup::Conflicted as usize,
+            ),
+            cx,
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| assert!(session.read(cx).changes.selection().is_empty()));
+    cx.dispatch_action(window.into(), FocusComposer);
+    cx.run_until_parked();
+    cx.update_window(window.into(), |_, window, cx| {
+        window.input("keep draft", cx)
+    })
+    .unwrap();
+    cx.run_until_parked();
+    click(cx, "review-conflicts");
+    cx.update_window(window.into(), |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            shell.read(cx).panels[1]
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+        window.press("2", cx);
+        assert_eq!(session.read(cx).changes.selection()[0].path, "sample");
+        window.click(("resolve-file", 0usize), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1102,6 +1133,10 @@ fn integration_window(cx: &mut TestAppContext) {
         "current\nincoming\n1\n2\n3\n4\n5\n6\n7\n8\nright end\nleft end\n"
     );
     click(cx, "op-continue");
+    cx.read(|cx| {
+        let [summary, _] = session.read(cx).changes.composer.summaries();
+        assert_eq!(summary.read(cx).value().as_ref(), "keep draft");
+    });
     assert_eq!(
         git(&["show", "HEAD:sample"]),
         "current\nincoming\n1\n2\n3\n4\n5\n6\n7\n8\nright end\nleft end\n"

@@ -159,7 +159,7 @@ impl GroveShell {
                     });
                     if shell.active_session().as_ref() == Some(&session) {
                         if conflicts {
-                            shell.set_workspace_mode(WorkspaceMode::Changes, w, cx);
+                            shell.review_conflicts(w, cx);
                         } else if let Err(err) = result
                             && !matches!(err, grove_core::Error::Cancelled)
                         {

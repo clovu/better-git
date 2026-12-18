@@ -124,6 +124,7 @@ pub struct RepoTabSession {
 pub struct ChangesState {
     pub snapshot: Option<ChangesSnapshot>,
     pub(super) composer: super::composer::Composer,
+    pub(super) reveal_conflict: bool,
     pub preview_group: Option<grove_core::model::ChangeGroup>,
     pub selected: Option<usize>,
     pub marks: std::collections::BTreeSet<usize>,
@@ -255,6 +256,7 @@ impl RepoTabSession {
             changes: ChangesState {
                 snapshot: None,
                 composer: super::composer::Composer::new(window, cx),
+                reveal_conflict: false,
                 preview_group: None,
                 selected: None,
                 marks: Default::default(),
