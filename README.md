@@ -2,7 +2,7 @@
 
 A keyboard-first, professional Git client for heavy Git users. Built with Rust and gpui, MIT licensed.
 
-> **Status: M3 — local acceptance passed.** Private repository authentication and Keychain reuse still need a live check. See [M3 acceptance](docs/m3-acceptance.md) for test coverage and limitations.
+> **Status: M3 — local acceptance passed.** Private repository authentication and Keychain reuse still need a live check. See the [workflow map](docs/m3-workflow-map.md) and [acceptance record](docs/m3-acceptance.md).
 
 **History** places the commit graph beside the inspector, with the diff below both. Select a reference to filter history without checking out a branch. **Changes** keeps files and the commit composer together on the left, with a full-height preview on the right. Drag a separator to resize a pane. The branch sidebar starts collapsed in Changes and in narrow History windows.
 
@@ -42,6 +42,8 @@ Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Applicatio
 
 - Welcome offers **Initialize** and **Clone**, including recursive submodules. Use `⌘P` to find branches, tags or tracked files. Choosing a ref changes the history filter, not the checkout.
 - Use the branch **…** menu to switch, track, compare, merge or rebase. Use **Actions…** in History for reset, detached checkout, branch creation, cherry-pick and revert. `⌘`-click selects multiple commits.
+- While detached, use **Create Branch…** in the status bar to keep the current tip. This works in either workspace, even when a different commit is selected in History.
+- During a conflict, click **Review** to reveal the first unresolved file and focus the file list. This also works with a collapsed Changes tree and leaves the commit draft intact.
 - In Changes, **Resolve…** opens read-only sides and an editable center. Inspect the base, navigate with `F7` / `⇧F7`, choose a side or combine in either order, then **Apply and mark resolved**. Continue the operation when all conflicts are staged. During a rebase the target branch is on the left.
 - Click the **Sync** cloud icon between Quick Open and Refresh. **Fetch** updates one or all remotes, optionally pruning stale tracking refs. **Pull** brings the named branch into the current branch using the selected strategy. Use **Remotes** to add a remote, change its URL or remove it. If none exists, Sync opens Add Remote first.
 - **Push** lets you choose a local branch, edit its remote destination and optionally set the upstream. **More** contains Push All Tags, Force Push with Lease and Delete Remote Branch. Push fetches first, but force and delete use the remote tip from review, not the value after that fetch. **Commit & Push** commits locally first, then opens Push. Cancelling or failing the push does not undo the commit.
