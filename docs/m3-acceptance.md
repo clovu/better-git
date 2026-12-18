@@ -69,9 +69,18 @@ Named tests below were rerun in the workspace suite. The earlier native checks a
 
 ## Remaining release check
 
-Use a **disposable private repository** with permission to create a test branch. Test HTTPS fetch and push with the platform credential helper enabled. Confirm a subsequent fetch after restarting Grove reuses the helper and that Git Output and Grove logs contain no secret values. Repeat using a trusted SSH host and a passphrase-protected test key, including prompt cancellation. Enter credentials only in the system prompt. Never put them in a clone URL, a test fixture, a command line or this document.
+### Private HTTPS — read path passed
 
-This run checked askpass prompt classification and compiled the macOS dialog script, **not** private HTTPS/SSH authentication or Keychain persistence. Git owns storage; Grove does not install or change helpers. Network command records omit arguments and raw server output. An interrupted push may already have reached the remote: fetch before retrying.
+- Cloned an empty private GitHub repository from Welcome. History showed unborn HEAD and zero commits. Sync → Fetch succeeded before and after restarting the native app (exit 0, 2015 ms and 1850 ms). No new login was required.
+- The isolated Git configuration used GitHub CLI as its credential helper. The CLI reported keyring storage. This verifies reuse of an existing login, not first-time storage or standalone `osxkeychain` behavior.
+- Git Output showed the fetch command, time, status and duration without arguments or server output. Checks of the application and launcher logs found no GitHub token prefixes, URL userinfo, authorization headers or password/passphrase markers.
+
+### Still to verify
+
+- The private remote had no branches. A CLI push dry run succeeded but did not write a ref. Initialize a baseline branch before testing a removable topic branch. Push from Grove, verify the remote OID, pull a second client's update, check logs again and remove only the test branch.
+- SSH on port 22 closed the connection; the alternate host on port 443 was not trusted locally. Keep host verification enabled. Repeat with a trusted host and passphrase-protected test key, including prompt cancellation. Enter secrets only in the system prompt.
+
+An interrupted push may already have reached the remote: fetch before retrying.
 
 ## Scope notes
 
