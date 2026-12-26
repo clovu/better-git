@@ -3,6 +3,7 @@
 mod avatars;
 mod branches;
 mod changes;
+mod comparison;
 mod composer;
 pub mod diff_pane;
 mod file_menu;

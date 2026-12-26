@@ -1196,6 +1196,21 @@ fn revision_actions_window(cx: &mut TestAppContext) {
     assert!(cx.pending_prompt().unwrap().0.contains("Reset"));
     cx.simulate_prompt_answer("Cancel");
     cx.run_until_parked();
+    // Compare two commits neither of which is HEAD, without moving the branch.
+    select(cx, 2, false);
+    select(cx, 1, true);
+    click(cx, "commit-actions");
+    click(cx, "compare-pair");
+    click(cx, "swap-comparison");
+    click(cx, "comparison-layout");
+    cx.update_window(window.into(), |_, w, cx| {
+        w.render_frame(cx);
+        w.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(git(&["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&["status", "--porcelain"]), "");
     select(cx, 0, false);
     select(cx, 1, true);
     click(cx, "commit-actions");

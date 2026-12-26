@@ -1,0 +1,31 @@
+# M4 · History and the safety net
+
+[Scope and thresholds](05-roadmap.md#m4-history-and-the-safety-net) · [Requirements](01-product-requirements.md)
+
+Pending → In Progress → GUI Verification → Fixing → GUI Verification → Accepted. Only native interaction with an independent Git check counts for acceptance. Use isolated HOME, fixtures and local remotes. Performance evidence is additional, not a substitute for interaction.
+
+| Requirement | Status | User outcome and native check |
+| --- | --- | --- |
+| HIST-05 | Accepted | Compare two graph selections, swap sides and check changed content against git diff. No checkout or edits. |
+| HIST-09 | Pending | Find commits by message, author, SHA, date and path. Open results in History, test no matches and time first results on 100k commits (<1s). |
+| SEARCH-02 | Pending | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
+| HIST-06 file | Pending | From a changed file follow renames and inspect earlier versions without checkout. |
+| HIST-06 line | Pending | Select a line and trace edits across revisions, compare with git log -L. |
+| HIST-07 | Pending | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
+| SAFE-02 | Pending | Find a discarded tip in a ref log after reset, preview and recover on a new branch. Cancel then confirm current branch restore. |
+| STASH-01/02 save | Pending | Save all or selected paths in Changes including optional untracked; verify unrelated work and index. |
+| STASH-01/02 manage | Pending | Inspect saved changes; apply, pop, cancel drop, drop. Check conflicts retain stash. |
+| STASH-03 | Pending | Branch from saved work at its original base and verify restored files. |
+| TAG-01 | Pending | List, create lightweight/annotated tags, detach, cancel deletion, delete; verify ref types. |
+| TAG-02 | Pending | Publish tags via Sync and compare local and bare remote refs. |
+| SYNC-06 | Pending | Open hosted commit, branch and comparison from History; check URL encoding and unsupported remotes. |
+| SET-01/03 | Pending | Review five settings sections; change repository author, email and pull policy, reopen and verify next commit and config scope. |
+| Independent product run | Pending | Fresh launch and data: open, switch, diff, stage/unstage, commit, history, search, inspect, branch, stash, tag, sync, recover and close. Check resize, keyboard, errors and state across tabs. |
+
+## Native evidence
+
+Baseline dc59bb9 (macOS debug, Better Git 0.1.0): Command-clicking a second commit changed Actions to Actions (2); its dialog offered cherry-pick and revert only.
+
+### HIST-05 · Compare commits
+
+In the isolated demo repository, selected two non-adjacent rows with Command-click → Actions (2) → Compare commits. Split showed 644f3af → e96fe5a (+2). Swap → Unified showed the reverse (−2), matching git diff --numstat. Escape preserved both selections. Comparing 4ef0b77 to e96fe5a showed identical contents (both trees c3bfb88). Fixed the singular file count and excess space below short patches, restarted and rechecked the window. HEAD stayed at e96fe5a, the index was clean and both local changes remained. The revision_actions_window regression also compares two non-HEAD commits before replay operations.

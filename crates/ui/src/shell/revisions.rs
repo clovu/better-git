@@ -117,6 +117,15 @@ impl Review {
                 .child(self.action("pick", "Cherry-pick…", Action::Pick))
                 .child(self.action("revert", "Revert…", Action::Revert)),
         );
+        if let &[right, left] = self.ids.as_slice() {
+            let session = self.session.clone();
+            return panel.child(button("compare-pair").label("Compare commits…").on_click(
+                move |_, w, cx| {
+                    w.close_dialog(cx);
+                    comparison::open(session.clone(), left, right, w, cx);
+                },
+            ));
+        }
         if self.ids.len() != 1 {
             return panel;
         }
