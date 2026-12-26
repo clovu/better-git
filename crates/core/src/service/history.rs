@@ -38,6 +38,23 @@ impl HistoryService {
         Self { reader, cache }
     }
 
+    /// Quick Open needs titles across all refs, without graph layout or snapshot writes.
+    pub fn commit_titles(
+        &self,
+        repo: &RepoHandle,
+        cancel: crate::CancellationToken,
+    ) -> Result<Vec<(CommitId, String)>> {
+        let mut titles = Vec::new();
+        let spec = WalkSpec {
+            cancel,
+            ..WalkSpec::default()
+        };
+        self.reader.walk(repo, &spec, &mut |batch| {
+            titles.extend(batch.into_iter().map(|c| (c.id, c.summary)));
+        })?;
+        Ok(titles)
+    }
+
     pub fn search_commits(
         &self,
         repo: &RepoHandle,
