@@ -177,7 +177,9 @@ pub(super) fn search(repo: &RepoHandle, query: &str) -> Result<Vec<SearchHit>> {
     let data = String::from_utf8_lossy(&output.stdout);
     let fields: Vec<_> = data.split_terminator(char::from(0)).collect();
     fields
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|r| {
             Ok(SearchHit {
                 id: CommitId::from_hex(r[0])?,
