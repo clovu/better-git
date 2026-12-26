@@ -52,6 +52,11 @@ pub trait RepoWatcher: Send + Sync {
 /// Read-only structured Git queries (`docs/02-architecture.md` §4.1).
 pub trait GitReader: Send + Sync {
     fn tracked_files(&self, repo: &RepoHandle) -> Result<Vec<String>>;
+    fn search_commits(
+        &self,
+        repo: &RepoHandle,
+        query: &str,
+    ) -> Result<Vec<crate::op::history::SearchHit>>;
     fn compare(
         &self,
         repo: &RepoHandle,

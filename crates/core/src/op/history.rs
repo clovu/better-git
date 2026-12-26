@@ -47,3 +47,12 @@ pub struct Comparison {
     pub behind: Vec<String>,
     pub files: Vec<String>,
 }
+
+/// A search hit is independent of the currently loaded graph and its filters.
+#[derive(Debug, Clone)]
+pub struct SearchHit {
+    pub id: CommitId,
+    pub subject: String,
+    pub author: String,
+    pub date: String,
+}

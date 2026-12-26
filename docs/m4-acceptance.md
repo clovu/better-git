@@ -7,7 +7,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | Requirement | Status | User outcome and native check |
 | --- | --- | --- |
 | HIST-05 | Accepted | Compare two graph selections, swap sides and check changed content against git diff. No checkout or edits. |
-| HIST-09 | Pending | Find commits by message, author, SHA, date and path. Open results in History, test no matches and time first results on 100k commits (<1s). |
+| HIST-09 | Accepted | Find commits by message, author, SHA, date and path. Open results in History, test no matches and time first results on 100k commits (<1s). |
 | SEARCH-02 | Pending | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
 | HIST-06 file | Pending | From a changed file follow renames and inspect earlier versions without checkout. |
 | HIST-06 line | Pending | Select a line and trace edits across revisions, compare with git log -L. |
@@ -29,3 +29,9 @@ Baseline dc59bb9 (macOS debug, Better Git 0.1.0): Command-clicking a second comm
 ### HIST-05 · Compare commits
 
 In the isolated demo repository, selected two non-adjacent rows with Command-click → Actions (2) → Compare commits. Split showed 644f3af → e96fe5a (+2). Swap → Unified showed the reverse (−2), matching git diff --numstat. Escape preserved both selections. Comparing 4ef0b77 to e96fe5a showed identical contents (both trees c3bfb88). Fixed the singular file count and excess space below short patches, restarted and rechecked the window. HEAD stayed at e96fe5a, the index was clean and both local changes remained. The revision_actions_window regression also compares two non-HEAD commits before replay operations.
+
+### HIST-09 · Commit search
+
+Native macOS debug build, isolated demo and large repositories. Fixed initial focus, duplicate dialogs, duplicate empty and error messages and SHA scope labels. After restarting, the graph search accepted typing immediately; a missing title and since:2025-02-29 produced distinct feedback. Escape cleared then dismissed. Combined author, path, date and message matched 0e7016f. From main, Independent → Return selected b45808b on review-side and survived refresh without checkout. All Commits → 644f3af → Return showed the root and +alpha. Git confirmed main and both local changes unchanged. Added a regression for hexadecimal ref names shadowing SHA prefixes.
+
+On a packed linear history (git rev-list --count HEAD = 100000), opening showed 60 rows in 118 ms. Searching Change number 0 returned one row in 415 ms. These are app debug timings from filter change through the next frame after rendering, including 100 ms debounce, not a CLI benchmark. Return scrolled to the last graph row and showed f9ea3db35089 and +abc, matching git log and git show. The large worktree remained clean.

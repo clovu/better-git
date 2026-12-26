@@ -17,6 +17,7 @@ mod quick_open;
 mod ref_tree;
 mod resolution;
 mod revisions;
+mod search;
 mod sidebar;
 use sidebar::render_sidebar_panel;
 pub mod session;
@@ -329,7 +330,11 @@ fn render_main_list_panel(
             .iter()
             .find(|r| &r.full_name == full)
             .map(|r| r.short_name.clone())
-            .unwrap_or_else(|| full.clone()),
+            .unwrap_or_else(|| {
+                CommitId::from_hex(full)
+                    .map(|id| format!("History at {}", id.short_hex()))
+                    .unwrap_or_else(|_| full.clone())
+            }),
     };
 
     let count = session.entries.len();
@@ -363,8 +368,17 @@ fn render_main_list_panel(
 
     let hide = session.filter.hide_remotes;
     let actions = shell_weak.clone();
+    let search = shell_weak.clone();
     let toolbar = toolbar(theme)
         .child(header_left)
+        .child(
+            crate::widgets::icon_button("search-commits", IconName::Search, "Search commits")
+                .on_click(move |_, w, cx| {
+                    if let Some(weak) = &search {
+                        let _ = weak.update(cx, |shell, cx| shell.search_commits(w, cx));
+                    }
+                }),
+        )
         .child(
             button("commit-actions")
                 .ghost()

@@ -1239,3 +1239,35 @@ fn batch_rechecks_after_index_lock_contention() {
 mod branches;
 #[path = "changes/sync.rs"]
 mod sync;
+
+#[test]
+fn search_commits_across_refs_and_literal_paths() {
+    use app_core::port::GitReader;
+    let f = Fixture::new();
+    let find = |s: &str| Git2Reader.search_commits(&f.repo, s);
+    assert!(find("").unwrap().is_empty());
+    f.write("a [x].txt", "hello");
+    f.git(&["add", "."]);
+    f.git(&["commit", "-qm", "First", "-m", "A body keyword"]);
+    let sha = f.git(&["rev-parse", "HEAD"]);
+    f.git(&["switch", "-c", "topic"]);
+    f.git(&["commit", "--allow-empty", "-qm", "Next"]);
+    assert_eq!(
+        find(r#"author:"Better Git" path:"a [x].txt" since:2001-01-01 until:2036-12-31 KEYWORD"#)
+            .unwrap()[0]
+            .subject,
+        "First"
+    );
+    assert_eq!(find(&sha[..9]).unwrap()[0].subject, "First");
+    f.git(&["branch", &sha[..9]]);
+    assert_eq!(
+        find(&format!("sha:{} KEYWORD", &sha[..9])).unwrap()[0].subject,
+        "First"
+    );
+    assert!(find(&format!("sha:{} Next", &sha[..9])).unwrap().is_empty());
+    assert!(find("sha:0000000000000000").unwrap().is_empty());
+    assert_eq!(find("Next").unwrap().len(), 1);
+    assert!(find("since:2023-02-29").is_err());
+    assert!(find("path:a").unwrap().is_empty());
+    assert!(find("author:nobody").unwrap().is_empty());
+}

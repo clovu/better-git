@@ -40,6 +40,13 @@ impl GitReader for Git2Reader {
         paths.dedup();
         Ok(paths)
     }
+    fn search_commits(
+        &self,
+        repo: &RepoHandle,
+        query: &str,
+    ) -> Result<Vec<app_core::op::history::SearchHit>> {
+        crate::search::search(repo, query)
+    }
     fn compare(
         &self,
         repo: &RepoHandle,

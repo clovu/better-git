@@ -10,6 +10,7 @@ mod integration;
 mod partial;
 pub mod reader;
 mod resolution;
+mod search;
 mod sync;
 mod texts;
 mod transport;

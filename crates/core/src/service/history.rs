@@ -38,6 +38,13 @@ impl HistoryService {
         Self { reader, cache }
     }
 
+    pub fn search_commits(
+        &self,
+        repo: &RepoHandle,
+        query: &str,
+    ) -> Result<Vec<crate::op::history::SearchHit>> {
+        self.reader.search_commits(repo, query)
+    }
     pub fn compare(
         &self,
         repo: &RepoHandle,
