@@ -11,14 +11,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-const WORKSPACE_CRATES: &[&str] = &[
-    "grove-core",
-    "grove-git",
-    "grove-store",
-    "grove-theme",
-    "grove-ui",
-    "grove-app",
-];
+const WORKSPACE_CRATES: &[&str] = &["core", "git", "store", "theme", "ui", "app"];
 
 const UI_FRAMEWORK_PREFIXES: &[&str] = &["gpui", "gpui-kit", "gpui-component", "gpui-base"];
 
@@ -135,25 +128,19 @@ fn parse_gpui_cores_from_tree(tree_stdout: &str) -> BTreeSet<String> {
 
 fn allowed_internal_deps(crate_name: &str, is_dev: bool) -> &'static [&'static str] {
     match crate_name {
-        "grove-core" => &[],
-        "grove-theme" => &[],
-        "grove-git" => &["grove-core"],
-        "grove-store" => &["grove-core"],
-        "grove-ui" if is_dev => &["grove-core", "grove-theme", "grove-git", "grove-store"],
-        "grove-ui" => &["grove-core", "grove-theme"],
-        "grove-app" => &[
-            "grove-core",
-            "grove-git",
-            "grove-store",
-            "grove-theme",
-            "grove-ui",
-        ],
+        "core" => &[],
+        "theme" => &[],
+        "git" => &["core"],
+        "store" => &["core"],
+        "ui" if is_dev => &["core", "theme", "git", "store"],
+        "ui" => &["core", "theme"],
+        "app" => &["core", "git", "store", "theme", "ui"],
         _ => &[],
     }
 }
 
 fn allows_gpui(crate_name: &str) -> bool {
-    matches!(crate_name, "grove-ui" | "grove-app")
+    matches!(crate_name, "ui" | "app")
 }
 
 fn is_ui_framework_dep(dep_name: &str) -> bool {
@@ -252,27 +239,27 @@ mod tests {
 
     fn valid_fixture() -> CargoMetadata {
         let packages = vec![
-            pkg("grove-core", vec![]),
-            pkg("grove-theme", vec![]),
-            pkg("grove-git", vec![("grove-core", None)]),
-            pkg("grove-store", vec![("grove-core", None)]),
+            pkg("core", vec![]),
+            pkg("theme", vec![]),
+            pkg("git", vec![("core", None)]),
+            pkg("store", vec![("core", None)]),
             pkg(
-                "grove-ui",
+                "ui",
                 vec![
-                    ("grove-core", None),
-                    ("grove-theme", None),
+                    ("core", None),
+                    ("theme", None),
                     ("gpui-kit", None),
-                    ("grove-store", Some("dev")),
+                    ("store", Some("dev")),
                 ],
             ),
             pkg(
-                "grove-app",
+                "app",
                 vec![
-                    ("grove-core", None),
-                    ("grove-git", None),
-                    ("grove-store", None),
-                    ("grove-theme", None),
-                    ("grove-ui", None),
+                    ("core", None),
+                    ("git", None),
+                    ("store", None),
+                    ("theme", None),
+                    ("ui", None),
                     ("gpui-kit", None),
                 ],
             ),
@@ -296,30 +283,19 @@ mod tests {
     #[test]
     fn rejects_ui_depending_on_store_normally() {
         let mut meta = valid_fixture();
-        let ui = meta
-            .packages
-            .iter_mut()
-            .find(|p| p.name == "grove-ui")
-            .unwrap();
+        let ui = meta.packages.iter_mut().find(|p| p.name == "ui").unwrap();
         ui.dependencies.push(Dependency {
-            name: "grove-store".to_string(),
+            name: "store".to_string(),
             kind: None,
         });
         let errs = validate_architecture(&meta, &single_gpui_core());
-        assert!(
-            errs.iter()
-                .any(|e| e.contains("`grove-ui` -> `grove-store`"))
-        );
+        assert!(errs.iter().any(|e| e.contains("`ui` -> `store`")));
     }
 
     #[test]
     fn rejects_gpui_in_core() {
         let mut meta = valid_fixture();
-        let core = meta
-            .packages
-            .iter_mut()
-            .find(|p| p.name == "grove-core")
-            .unwrap();
+        let core = meta.packages.iter_mut().find(|p| p.name == "core").unwrap();
         core.dependencies.push(Dependency {
             name: "gpui-kit".to_string(),
             kind: None,

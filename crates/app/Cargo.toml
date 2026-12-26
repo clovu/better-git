@@ -1,0 +1,27 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Better Git desktop application composition root."
+
+[[bin]]
+name = "better-git"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gpui-kit.workspace = true
+app_core.workspace = true
+git.workspace = true
+store.workspace = true
+app_theme.workspace = true
+ui.workspace = true
+smol.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

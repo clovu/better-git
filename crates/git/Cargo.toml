@@ -1,0 +1,23 @@
+[package]
+name = "git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Git adapter for Better Git: git2 structured reads, serialized git CLI writes, and filesystem watching."
+
+[lints]
+workspace = true
+
+[dependencies]
+url.workspace = true
+git2.workspace = true
+app_core.workspace = true
+notify.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["process"] }

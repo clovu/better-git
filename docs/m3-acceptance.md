@@ -21,26 +21,26 @@ The final local run passed formatting, the architecture check (six crates), Clip
 To repeat the highest-risk paths without a hosting account:
 
 ```sh
-cargo test --locked --offline -p grove-ui publish_after_divergence
-cargo test --locked --offline -p grove-ui shell::acceptance
-cargo test --locked --offline -p grove-git --test changes sync::
-cargo test --locked --offline -p grove-git --lib submodule_counts_agree
+cargo test --locked --offline -p ui publish_after_divergence
+cargo test --locked --offline -p ui shell::acceptance
+cargo test --locked --offline -p git --test changes sync::
+cargo test --locked --offline -p git --lib submodule_counts_agree
 ```
 
 ## Native end-to-end run
 
-The macOS app ran with an isolated home, disposable working copies and local bare remotes. Mouse and keyboard actions drove the app. Screenshots and the accessibility tree checked visible state; Git independently checked repository state. The terminal supplied edits and a second contributor. All short IDs in this section refer to **fixture commits**, not changes to Grove.
+The macOS app ran with an isolated home, disposable working copies and local bare remotes. Mouse and keyboard actions drove the app. Screenshots and the accessibility tree checked visible state; Git independently checked repository state. The terminal supplied edits and a second contributor. All short IDs in this section refer to **fixture commits**, not changes to Better Git.
 
-| Step in Grove | Observed result |
+| Step in Better Git | Observed result |
 | --- | --- |
 | Welcome → Clone into `daily client` | The new tab opened `main` tracking `origin/main` at `89506f7`. |
 | Edit `src/item.txt` and add `docs/release.md` externally. Use Tree, Stage All in each group, then show the staged group in Diff. | The preview contained both files, including the file under the collapsed directory. |
 | Enter `Document client update` → Commit & Push → review `origin/main` → Cancel. | Local HEAD was `8bc4955`, one ahead, with a clean worktree. The bare remote still pointed to `89506f7`. |
 | A second client pushes a competing edit to the same line at `d4b1468`. Sync → Push → Proceed. | Git refused the non-fast-forward update. The window showed `main ↑1 ↓1`; the local commit survived. |
-| Sync → Pull → Merge → Proceed. In Resolve, show base, choose Right, undo, choose Both, then Apply and mark resolved. | Grove displayed the merge in progress and blocked Continue until the index was resolved. Continue produced a merge and the branch showed `↑2`. |
+| Sync → Pull → Merge → Proceed. In Resolve, show base, choose Right, undo, choose Both, then Apply and mark resolved. | Better Git displayed the merge in progress and blocked Continue until the index was resolved. Continue produced a merge and the branch showed `↑2`. |
 | Sync → Push → Proceed. Restart and inspect History. | The four commits were visible. HEAD, the upstream and the bare remote's `main` all pointed to `557b39b`. Its parents were `8bc4955` and `d4b1468`, in that order. |
 
-`git show HEAD:src/item.txt` returned `start`, `from client`, `from team`, `end` on separate lines. The new document survived. `git status --porcelain` and `git ls-files -u` were empty, `MERGE_HEAD` was absent, and `git fsck --full` exited successfully on both ends (one dangling local tree). The [two-client GPUI regression](../crates/grove-ui/src/shell/acceptance/publish.rs) repeats the rejection, conflict, staged result, parent order and republish checks with a fresh fixture.
+`git show HEAD:src/item.txt` returned `start`, `from client`, `from team`, `end` on separate lines. The new document survived. `git status --porcelain` and `git ls-files -u` were empty, `MERGE_HEAD` was absent, and `git fsck --full` exited successfully on both ends (one dangling local tree). The [two-client GPUI regression](../crates/ui/src/shell/acceptance/publish.rs) repeats the rejection, conflict, staged result, parent order and republish checks with a fresh fixture.
 
 ### Native follow-up checks
 
@@ -77,9 +77,9 @@ Named tests below were rerun in the workspace suite. The earlier native checks a
 
 ### Publish, pull and verify over two transports
 
-1. Initialized `main` with only a README (`b1be2d6`). In Grove, selected Push & Track over HTTPS for a new topic branch. The confirmation named the local tip and matching destination. The second clone fetched `16df185` and pushed `14de201` back to the topic.
-2. Grove preselected the tracked branch. Pull → Fast-forward only advanced HEAD to `14de201`. Git Output showed push and pull exiting 0 in 3636 ms and 2554 ms, without remote arguments or server output. Both copies of `sync.txt` matched.
-3. Port 22 was unavailable. Used SSH on `ssh.github.com:443` with strict verification against GitHub's published ED25519 host key in a temporary known-hosts file. Grove showed ↑1 before Push and cleared it afterwards. The HTTPS peer fast-forwarded to `01819c6`, matching Grove's HEAD and upstream. Files matched, both worktrees were clean and both passed `git fsck`.
+1. Initialized `main` with only a README (`b1be2d6`). In Better Git, selected Push & Track over HTTPS for a new topic branch. The confirmation named the local tip and matching destination. The second clone fetched `16df185` and pushed `14de201` back to the topic.
+2. Better Git preselected the tracked branch. Pull → Fast-forward only advanced HEAD to `14de201`. Git Output showed push and pull exiting 0 in 3636 ms and 2554 ms, without remote arguments or server output. Both copies of `sync.txt` matched.
+3. Port 22 was unavailable. Used SSH on `ssh.github.com:443` with strict verification against GitHub's published ED25519 host key in a temporary known-hosts file. Better Git showed ↑1 before Push and cleared it afterwards. The HTTPS peer fast-forwarded to `01819c6`, matching Better Git's HEAD and upstream. Files matched, both worktrees were clean and both passed `git fsck`.
 4. Rechecked both logs after the writes; no credential markers were found. Deleted the topic via CLI with a lease on the verified tip. `git ls-remote` showed only `main` and HEAD at `b1be2d6`.
 
 **Coverage limits.** Existing credentials avoided a fresh login. First-time Keychain storage and cancellation of a protected-key passphrase prompt remain unverified. The desktop automation session disconnected during SSH fetch cancellation; the cancellation criterion relies on the controlled live-fetch regression above, not that UI attempt.

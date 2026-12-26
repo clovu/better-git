@@ -10,7 +10,7 @@
 | Data | Location | Reason |
 |---|---|---|
 | User preferences | `settings.toml` | Users edit it by hand; it has to be readable and portable |
-| Application state and caches | `grove.db` (SQLite) | Written automatically by the program and changes frequently |
+| Application state and caches | `better-git.db` (SQLite) | Written automatically by the program and changes frequently |
 | Remote credentials | git's credential helper | No need to reimplement it; on macOS that is the keychain |
 
 Four principles:
@@ -22,20 +22,21 @@ Four principles:
 
 ## 2. File locations
 
-Layout on macOS:
+Layout for new installations on macOS:
 
 ```
-~/Library/Application Support/Grove/
+~/Library/Application Support/Better Git/
 ├── settings.toml        User preferences
 ├── keymap.json          The user's key binding overrides (optional)
 ├── themes/              User themes (optional)
-└── grove.db             SQLite database (with -wal and -shm)
+└── better-git.db        SQLite database (with -wal and -shm)
 
-~/Library/Logs/Grove/
-└── grove.log            Log
+~/Library/Logs/Better Git/
+└── better-git.log       Log
 ```
 
 - The database lives in Application Support rather than Caches because it also holds the user's application state (recent repositories, layouts).
+- When the Better Git data directory is absent, Better Git uses the existing Grove data directory if available. It opens an existing `grove.db` in place when `better-git.db` is absent. Logs go to the Better Git log directory.
 - Paths are computed by `directories`. Paths on Linux and Windows are not guaranteed in v0.1; they are measured and recorded in M0.
 
 ## 3. SQLite
@@ -49,7 +50,7 @@ Layout on macOS:
 | Read, synchronous | rusqlite | A few reads on the startup path | 1 | `SQLITE_OPEN_READ_ONLY` |
 
 - The rusqlite connection is read-only by construction. Any attempt to write returns `SQLITE_READONLY`, and a test guarantees this.
-- The write connection may appear in exactly one place inside `grove-store`. Every new write has to go through it.
+- The write connection may appear in exactly one place inside `store`. Every new write has to go through it.
 - Large writes are committed in batches of no more than 5,000 rows.
 
 ### 3.2 PRAGMAs
@@ -199,7 +200,7 @@ All tables are `STRICT`. Timestamps are always integers: milliseconds for applic
 
 - SQL always uses bound parameters; strings are never concatenated into it.
 - Queries are checked at runtime (`sqlx::query`, `query_as`), not with the compile-time macros, so that builds do not depend on a database file.
-- The display order of the commit graph is computed in memory by `grove-core`. The role of `commit_cache` is to avoid parsing commit objects again:
+- The display order of the commit graph is computed in memory by `core`. The role of `commit_cache` is to avoid parsing commit objects again:
   - When a repository is opened, all of its `(oid, parents)` rows are read at once and used for ordering.
   - Summaries of visible rows are queried in batches by OID.
 - "Read all parents" is on the critical path of opening a repository. It is benchmarked in M1 with a target of no more than 100ms.
@@ -216,7 +217,7 @@ All tables are `STRICT`. Timestamps are always integers: milliseconds for applic
 
 ### 4.1 What goes where
 
-| `settings.toml` | `grove.db` |
+| `settings.toml` | `better-git.db` |
 |---|---|
 | Appearance, density, fonts | Recently opened repositories |
 | Default Git behavior | Window position and tabs |
@@ -233,8 +234,8 @@ Every key has a default. When the file does not exist, all defaults apply.
 ```toml
 [appearance]
 mode = "system"              # system | light | dark
-theme_light = "Grove Light"
-theme_dark = "Grove Dark"
+theme_light = "Better Git Light"
+theme_dark = "Better Git Dark"
 density = "comfortable"      # comfortable | compact
 code_font_size = 12
 translucency = true
@@ -268,26 +269,26 @@ log_level = "info"
 
 - Writing preserves comments, blank lines, and unknown keys added by the user.
 - Unknown keys are kept as they are and noted once in the log. This lets configuration files from older and newer versions coexist.
-- When the file is corrupt, it is not overwritten. Grove starts with the default values and tells the user.
+- When the file is corrupt, it is not overwritten. Better Git starts with the default values and tells the user.
 
 ## 5. Credentials
 
-Grove stores no credentials itself and leaves all of them to git.
+Better Git stores no credentials itself and leaves all of them to git.
 
 | Situation | Handling |
 |---|---|
 | HTTPS | Handled by git's credential helper. On macOS the default is osxkeychain |
 | SSH | Handled by the system ssh. ssh-agent is recommended |
-| User input needed | `GIT_ASKPASS` and `SSH_ASKPASS` point to Grove's own helper entry point, and Grove shows a dialog |
+| User input needed | `GIT_ASKPASS` and `SSH_ASKPASS` point to Better Git's own helper entry point, and Better Git shows a dialog |
 | Credential management in the settings | Shows the helper currently in effect; offers "Update credentials" and "Remove credentials", which call `git credential approve` and `git credential reject` |
 
-The helper entry point talks to the running Grove through a local socket. The dialog is designed in M3.
+The helper entry point talks to the running Better Git through a local socket. The dialog is designed in M3.
 
 ## 6. Privacy and cleanup
 
 | Storage | What is recorded | What is never recorded |
 |---|---|---|
-| `grove.db` | Repository paths, interface state, commit metadata (author, time, summary), blame results | File contents, credentials |
+| `better-git.db` | Repository paths, interface state, commit metadata (author, time, summary), blame results | File contents, credentials |
 | `settings.toml` | Preferences | — |
 | Logs | Operations and errors | Credentials, file contents |
 

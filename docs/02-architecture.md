@@ -43,7 +43,7 @@ Additional conventions:
 - **Only one instance of gpui may exist.** Its version is declared once in `workspace.dependencies`, and every crate refers to it with `gpui = { workspace = true }`. How gpui and gpui-kit are paired is settled in M0.
 - **All dependency versions are declared in the workspace root.** A crate's `Cargo.toml` only says `workspace = true`.
 - **sqlx runs with default features off**, enabling only `sqlite`, `migrate`, and one runtime feature. The default is `runtime-smol`, which shares its lineage with gpui's executor; `runtime-tokio` is the fallback. Whether sqlx can work directly with gpui's executor is verified in M1.
-- **The minimum git version** is settled in M3. It should be no lower than 2.38 so that `git merge-tree --write-tree` can be used for conflict previews. The version is detected at runtime; when it is too old, Grove degrades and explains.
+- **The minimum git version** is settled in M3. It should be no lower than 2.38 so that `git merge-tree --write-tree` can be used for conflict previews. The version is detected at runtime; when it is too old, Better Git degrades and explains.
 
 ## 3. Overall structure
 
@@ -51,37 +51,38 @@ Additional conventions:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                          grove-app                          │
+│                             app                             │
 │        Composition root: startup, wiring, menus, CLI        │
 └───────┬──────────────────────┬──────────────────────┬───────┘
-        │                      │                      │        
-        ▼                      ▼                      ▼        
+        │                      │                      │
+        ▼                      ▼                      ▼
 ┌───────────────┐   ┌──────────────────────┐   ┌──────────────┐
-│   grove-git   │   │       grove-ui       │   │ grove-store  │
+│      git      │   │          ui          │   │    store     │
 │  Git adapter  │   │ Views, widgets,      │   │   Storage    │
 │               │   │ theme bridge         │   │   adapter    │
 └───────┬───────┘   └──────────┬───────────┘   └──────┬───────┘
-        │                      │                      │        
-        │             ┌────────┴────────┐             │        
-        │             ▼                 │             │        
-        │      ┌──────────────┐         │             │        
-        │      │ grove-theme  │         │             │        
-        │      │ Theme tokens │         │             │        
-        │      └──────────────┘         │             │        
-        ▼                               ▼             ▼        
+        │                      │                      │
+        │             ┌────────┴────────┐             │
+        │             ▼                 │             │
+        │      ┌──────────────┐         │             │
+        │      │    theme     │         │             │
+        │      │ Theme tokens │         │             │
+        │      └──────────────┘         │             │
+        ▼                               ▼             ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                          grove-core                         │
+│                             core                            │
 │          Domain model · use cases · ports (traits)          │
-└─────────────────────────────────────────────────────────────┘```
+└─────────────────────────────────────────────────────────────┘
+```
 
 | Crate | Responsibility | Depends on |
 |---|---|---|
-| `grove-core` | Domain model, use cases, port definitions, commit graph layout algorithm | No internal dependencies |
-| `grove-git` | Implements the git ports: git2 reads, command-line writes, file watching | core |
-| `grove-store` | Implements the storage ports: SQLite, the preferences file, paths | core |
-| `grove-theme` | Theme token types, built-in themes, JSON loading and validation | No internal dependencies |
-| `grove-ui` | The entire interface: window skeleton, views, widgets, theme bridge, key bindings | core, theme, gpui, gpui-kit |
-| `grove-app` | Composition root: initialization, wiring the adapters, the macOS menu, command-line arguments | All |
+| `core` | Domain model, use cases, port definitions, commit graph layout algorithm | No internal dependencies |
+| `git` | Implements the git ports: git2 reads, command-line writes, file watching | core |
+| `store` | Implements the storage ports: SQLite, the preferences file, paths | core |
+| `theme` | Theme token types, built-in themes, JSON loading and validation | No internal dependencies |
+| `ui` | The entire interface: window skeleton, views, widgets, theme bridge, key bindings | core, theme, gpui, gpui-kit |
+| `app` | Composition root: initialization, wiring the adapters, the macOS menu, command-line arguments | All |
 
 ### 3.2 Dependency rules
 
@@ -94,20 +95,20 @@ Additional conventions:
 | theme | ✗ | ✗ | ✗ | — | ✗ | ✗ |
 | core | — | ✗ | ✗ | ✗ | ✗ | ✗ |
 
-- `grove-ui` uses git and storage only through the ports in `grove-core`; the concrete adapters are injected by `grove-app`.
-- Tests of `grove-ui` may additionally depend on `grove-git` and `grove-store` as dev-dependencies.
+- `ui` uses git and storage only through the ports in `core`; the concrete adapters are injected by `app`.
+- Tests of `ui` may additionally depend on `git` and `store` as dev-dependencies.
 - The rules are checked by `cargo xtask check-arch`. It reads `cargo metadata`, compares it with the table above, and fails on any violation. The check is part of continuous integration.
 
 ## 4. Crate designs
 
-### 4.1 grove-core
+### 4.1 core
 
 Depends on no UI, git, or storage library. It can be used from a command-line tool, a server, or a test.
 
 **Modules**
 
 ```
-grove-core/src/
+core/src/
 ├── model/        Domain model: Commit, Ref, Branch, Diff, Hunk, Status, Conflict, RepoState
 ├── graph/        Commit graph layout algorithm (pure functions, independently testable)
 ├── op/           Operation: every git operation described as a value
@@ -186,13 +187,13 @@ The layout algorithm is a pure function. Its input is the commits in display ord
 
 **Errors and cancellation**
 
-- `grove_core::Error` is an enum. Common variants: `Git { command, exit_code, stderr }`, `RepoBusy`, `Cancelled`, `Conflict { files }`, `DirtyWorktree`, `Unsupported { .. }`.
+- `app_core::Error` is an enum. Common variants: `Git { command, exit_code, stderr }`, `RepoBusy`, `Cancelled`, `Conflict { files }`, `DirtyWorktree`, `Unsupported { .. }`.
 - Long-running operations take a `CancellationToken`. It is triggered when the UI drops the task.
 
-### 4.2 grove-git
+### 4.2 git
 
 ```
-grove-git/src/
+git/src/
 ├── reader/       Git2Reader: implements GitReader
 ├── cli/
 │   ├── executor.rs   GitExecutor: serialized execution, timeouts, cancellation, output capture
@@ -218,19 +219,19 @@ Reading needs structured data and speed, and libgit2 provides both. Writing must
 
 **Credentials**
 
-Grove does not implement credential storage of its own. HTTPS goes through git's credential helper (osxkeychain on macOS); SSH goes through the system ssh and ssh-agent. When user input is needed, `GIT_ASKPASS` and `SSH_ASKPASS` point to Grove's own helper entry point, and Grove shows a dialog. The design is elaborated in M3.
+Better Git does not implement credential storage of its own. HTTPS goes through git's credential helper (osxkeychain on macOS); SSH goes through the system ssh and ssh-agent. When user input is needed, `GIT_ASKPASS` and `SSH_ASKPASS` point to Better Git's own helper entry point, and Better Git shows a dialog. The design is elaborated in M3.
 
 **Interactive rebase**
 
-It is driven by `git rebase -i`; commits are never replayed by Grove.
+It is driven by `git rebase -i`; commits are never replayed by Better Git.
 
-- `GIT_SEQUENCE_EDITOR` points to a script that copies Grove's prepared todo list to the location git specifies.
-- `GIT_EDITOR` points to Grove's own helper entry point. On reword or squash, git calls it, Grove opens a commit message editor in the interface, and the result is written back before returning.
+- `GIT_SEQUENCE_EDITOR` points to a script that copies Better Git's prepared todo list to the location git specifies.
+- `GIT_EDITOR` points to Better Git's own helper entry point. On reword or squash, git calls it, Better Git opens a commit message editor in the interface, and the result is written back before returning.
 
-### 4.3 grove-store
+### 4.3 store
 
 ```
-grove-store/src/
+store/src/
 ├── db.rs             Opens the database and sets PRAGMAs
 ├── migrate.rs        Runs migrations
 ├── repo_registry.rs  repos table
@@ -248,12 +249,12 @@ The connection rules and the schema are in [Storage model](04-storage-model.md).
 - Migrations use `sqlx::migrate!` only.
 - Cache tables can be cleared at any time without affecting functionality.
 
-### 4.4 grove-theme
+### 4.4 theme
 
 Depends only on serde. It defines its own color type and does not reference gpui.
 
 ```
-grove-theme/src/
+theme/src/
 ├── tokens.rs     Colors, Metrics, Typography
 ├── theme.rs      Theme, Appearance, ThemeSet
 ├── resolve.rs    Picks the current theme from the configured mode and the system appearance
@@ -264,19 +265,19 @@ grove-theme/src/
 
 The built-in theme files live in `themes/` at the repository root. User themes live under `themes/` in the configuration directory.
 
-### 4.5 grove-ui
+### 4.5 ui
 
 The only crate that depends on gpui. Internally it has six layers:
 
 ```
-grove-ui/src/
+ui/src/
 ├── app/          Application state and command registration
 │   ├── state.rs      AppState: the set of use cases, preferences, the current theme
 │   ├── session.rs    RepoSession: all state of a single repository tab
 │   └── commands.rs   CommandRegistry: command IDs, titles, availability conditions
 ├── shell/        Window skeleton: title bar, Dock layout, tabs, status bar, overlay host
 ├── views/        Feature views: welcome, sidebar, graph, changes, inspector, diff, merge, blame, rebase, settings
-├── widgets/      Grove's own shared widgets: commit row, ref badge, file tree, key hint, empty state
+├── widgets/      Better Git's own shared widgets: commit row, ref badge, file tree, key hint, empty state
 ├── theme/        Palette → gpui-kit theme bridge
 ├── keymap/       Action declarations, default keymap loading, context conditions
 ├── platform/     Platform differences; platforms other than macOS get empty implementations
@@ -311,13 +312,13 @@ Views contain no business rules. For example, "can this branch be checked out wh
 
 ```
 System appearance changes (window.observe_window_appearance)
- → Select the Grove theme from the settings (grove-theme::resolve)
+ → Select the Better Git theme from the settings (theme::resolve)
  → Theme::change(mode) loads gpui-kit's registered theme for that mode
- → Override gpui-kit's colors, fonts, and radii with Grove's Palette
+ → Override gpui-kit's colors, fonts, and radii with Better Git's Palette
  → Refresh the window
 ```
 
-gpui-kit replaces the whole set of colors when the mode changes, so the overrides must come after the switch. Colors that Grove does not override keep gpui-kit's presets.
+gpui-kit replaces the whole set of colors when the mode changes, so the overrides must come after the switch. Colors that Better Git does not override keep gpui-kit's presets.
 
 **The fixed pattern**
 
@@ -340,14 +341,14 @@ Rules:
 4. There are only two channels from the background to the foreground: task write-back (request and response) and the event channel (`EventSink` push).
 5. The interface layer holds no locks. Shared mutable state exists only inside core.
 
-### 4.6 grove-app
+### 4.6 app
 
 ```
-grove-app/src/
+app/src/
 ├── main.rs
 ├── bootstrap.rs   Initializes logging, preferences, storage, and adapters
 ├── menu.rs        The macOS menu bar
-├── cli.rs         Command-line arguments: grove <path>, the askpass helper entry point
+├── cli.rs         Command-line arguments: better-git <path>, the askpass helper entry point
 └── logging.rs     Log file and level
 ```
 
@@ -359,10 +360,10 @@ The composition root wires concrete adapters to ports. It contains no business l
 
 ```
 The user picks a directory
- → grove-ui starts RepoSession::open
+ → ui starts RepoSession::open
  → core RepoService::open
     → GitReader obtains a RepoHandle, reads the real refs, and computes a fingerprint
-    → grove-store registers the repository and reads the commit graph snapshot
+    → store registers the repository and reads the commit graph snapshot
  → If the fingerprint matches the snapshot, render from the snapshot directly.
    Otherwise render the old snapshot first and mark it "Updating…"
  → In the background: walk the commits, write commit_cache in batches, publish each batch
@@ -376,7 +377,7 @@ On reopening, cached commits hit by OID and only the new part is processed incre
 
 ```
 The user presses ⌘⏎
- → grove-ui emits Intent::Commit
+ → ui emits Intent::Commit
  → core CommitService validates: something is staged, the message is not empty, no operation is in progress
  → GitWriter::execute(Operation::Commit)
     → GitExecutor runs git commit, serialized
@@ -391,7 +392,7 @@ The user presses ⌘⏎
 ```
 git checkout runs in a terminal
  → notify receives events for .git/HEAD, .git/index, and the working tree
- → grove-git's Watcher classifies and debounces them (50ms)
+ → git's Watcher classifies and debounces them (50ms)
  → RepoEvent enters the UI task through EventSink
  → RepoSession merges the events, re-reads refs and status, and marks the graph for re-layout
  → Re-render
@@ -411,7 +412,7 @@ Intent::Fetch
 
 ### 6.1 Logging
 
-- Uses `tracing`. The log file is `~/Library/Logs/Grove/grove.log`; the level is controlled by the environment variable `GROVE_LOG`.
+- Uses `tracing`. The log file is `~/Library/Logs/Better Git/better-git.log`; the level is controlled by the environment variable `BETTER_GIT_LOG`.
 - Credentials and file contents are never logged.
 
 ### 6.2 Interface text
@@ -447,29 +448,29 @@ The primary platform is macOS. The Linux check exists to uphold G6.
 
 | Crate | When the GUI changes |
 |---|---|
-| grove-core | Reused as is |
-| grove-git | Reused as is |
-| grove-store | Reused as is; if the new framework ships its own runtime, switch sqlx's runtime feature |
-| grove-theme | Reused as is |
-| grove-ui | Rewritten |
-| grove-app | Rewritten |
+| core | Reused as is |
+| git | Reused as is |
+| store | Reused as is; if the new framework ships its own runtime, switch sqlx's runtime feature |
+| theme | Reused as is |
+| ui | Rewritten |
+| app | Rewritten |
 
 The new interface layer has four things to do:
 
 1. Call core's use cases off the main thread.
 2. Turn events received from `EventSink` into messages for the interface event loop.
-3. Map `grove-theme`'s tokens onto the new framework's style system.
+3. Map `theme`'s tokens onto the new framework's style system.
 4. Expose `Operation`s as menu items or commands.
 
 ## 8. Secondary development guide: adding a git operation
 
 Using "create an annotated tag" as the example:
 
-1. `grove-core/src/op/`: add `CreateTag { name, target, message }` to `Operation`.
-2. `grove-core/src/service/`: add a use case method to `TagService` for parameter validation and destructiveness assessment.
-3. `grove-git/src/cli/writer.rs`: translate the operation into `git tag -a …` and add an integration test.
-4. `grove-ui/src/app/commands.rs`: register the command (ID, title, availability condition).
-5. `grove-ui/src/keymap/`: add a binding to the default keymap.
+1. `core/src/op/`: add `CreateTag { name, target, message }` to `Operation`.
+2. `core/src/service/`: add a use case method to `TagService` for parameter validation and destructiveness assessment.
+3. `git/src/cli/writer.rs`: translate the operation into `git tag -a …` and add an integration test.
+4. `ui/src/app/commands.rs`: register the command (ID, title, availability condition).
+5. `ui/src/keymap/`: add a binding to the default keymap.
 6. The command palette and the menus pick it up automatically; no extra code is needed.
 7. Add core unit tests and a UI session test.
 
@@ -485,7 +486,7 @@ Extension points:
 
 ## 9. License compliance
 
-Grove is released under MIT ([LICENSE](../LICENSE)).
+Better Git is released under MIT ([LICENSE](../LICENSE)).
 
 | Rule | Description |
 |---|---|

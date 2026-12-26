@@ -56,7 +56,7 @@ The window title identifies the repository and checked-out branch, even while a 
 
 - Outside text inputs, `Tab` and `⇧Tab` move through the five logical targets. Focusing a hidden target reveals it. `4` and `5` switch the contents of the shared preview; the visibility toggle hides whichever is visible.
 - Hiding the focused panel returns focus to the main list. When a refresh removes a focused child, restore a surviving workspace ancestor. Commands must still work if a commit removes the last diff.
-- `RightPane` and `BottomDiff` are historical [focus identifiers](../crates/grove-core/src/model/command.rs), not placement rules. Retain the identifiers for keymap compatibility.
+- `RightPane` and `BottomDiff` are historical [focus identifiers](../crates/core/src/model/command.rs), not placement rules. Retain the identifiers for keymap compatibility.
 
 ### 2.3 The two workspaces
 
@@ -80,7 +80,7 @@ Changes — default layout
 
 Use the title-bar switch for either workspace. `⌘L` opens History; `⌘K` goes directly to the Changes composer. The Changes switch starts in Files. Switching tasks does not change the checked-out branch.
 
-**Sizing rules** ([window](../crates/grove-ui/src/shell/mod.rs) · [splits](../crates/grove-ui/src/shell/workspace.rs)):
+**Sizing rules** ([window](../crates/ui/src/shell/mod.rs) · [splits](../crates/ui/src/shell/workspace.rs)):
 
 - Open at 1280 × 820 logical pixels; minimum 960 × 600. Drag dividers to resize. Do not depend on saved per-repository pane sizes.
 - History shows Branches by default at widths of 1120 or more. Below that, collapse Branches first, not the inspector. Changes starts without the rail. Explicit rail choices are separate for the two tasks.
@@ -95,7 +95,7 @@ With no repository open, show Open Repository and recent repositories. The Home 
 
 ### 3.1 Sidebar
 
-Place **Filter refs…** above All Commits, the current branch and collapsible Local Branches, Remotes and Tags. Keep the checked-out branch marker distinct from the selected history scope. `/` reveals and focuses the filter. Clicking a ref or pressing Return on it changes the graph scope, **not** the checkout. A branch switch made outside Grove refreshes the session through the watcher. Use the branch actions menu for checkout and the Sync dialog (§3.16) for transfers.
+Place **Filter refs…** above All Commits, the current branch and collapsible Local Branches, Remotes and Tags. Keep the checked-out branch marker distinct from the selected history scope. `/` reveals and focuses the filter. Clicking a ref or pressing Return on it changes the graph scope, **not** the checkout. A branch switch made outside Better Git refreshes the session through the watcher. Use the branch actions menu for checkout and the Sync dialog (§3.16) for transfers.
 
 ### 3.2 Commit graph
 
@@ -180,7 +180,7 @@ The pane titles show branch names, never "ours" or "theirs". During a rebase, a 
 
 **Keyboard**
 
-In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflicting changes" have no default shortcuts and have to be bound by the user (see the [JetBrains community discussion](https://intellij-support.jetbrains.com/hc/en-us/community/posts/115000265290-Keyboard-shortcuts-for-merging-conflicts)). Grove proposes default bindings for these frequent actions; see §6.7.
+In IDEA's merge dialog, "accept left", "accept right", and "apply non-conflicting changes" have no default shortcuts and have to be bound by the user (see the [JetBrains community discussion](https://intellij-support.jetbrains.com/hc/en-us/community/posts/115000265290-Keyboard-shortcuts-for-merging-conflicts)). Better Git proposes default bindings for these frequent actions; see §6.7.
 
 **Completion flow**
 
@@ -278,7 +278,7 @@ Keep **Push → More** separate from ordinary submission. Push All Tags acts on 
 
 ### 5.1 Theme tokens
 
-Use semantic tokens rather than encoding hex values in views. The [token definitions](../crates/grove-theme/src/tokens.rs) define the vocabulary. [Grove Light](../themes/grove-light.json) and [Grove Dark](../themes/grove-dark.json) define the palettes. The [GPUI adapter](../crates/grove-ui/src/theme/mod.rs) maps them to framework controls, including the distinct primary button states.
+Use semantic tokens rather than encoding hex values in views. The [token definitions](../crates/theme/src/tokens.rs) define the vocabulary. [Better Git Light](../themes/better-git-light.json) and [Better Git Dark](../themes/better-git-dark.json) define the palettes. The [GPUI adapter](../crates/ui/src/theme/mod.rs) maps them to framework controls, including the distinct primary button states.
 
 | Purpose | Token families and use |
 |---|---|
@@ -306,7 +306,7 @@ Use the system UI font (`.SystemUIFont`) and Menlo for monospace. Keep the filen
 
 ### 5.4 Dimensions
 
-Values below are GPUI logical pixels, not Retina backing pixels. Shared geometry lives in [widgets](../crates/grove-ui/src/widgets/mod.rs) and the theme metrics.
+Values below are GPUI logical pixels, not Retina backing pixels. Shared geometry lives in [widgets](../crates/ui/src/widgets/mod.rs) and the theme metrics.
 
 | Element | Baseline |
 |---|---|
@@ -323,7 +323,7 @@ Density changes list rhythm, not the standard hit area of toolbar buttons. Use t
 
 ### 5.5 Icons
 
-Use the GPUI Kit asset set loaded by the [application](../crates/grove-app/src/main.rs). Shared glyphs are 15px. Give icon-only actions an accessible name and a tooltip, including the shortcut where applicable. Retain status letters and addition/removal signs; color alone is not a label.
+Use the GPUI Kit asset set loaded by the [application](../crates/app/src/main.rs). Shared glyphs are 15px. Give icon-only actions an accessible name and a tooltip, including the shortcut where applicable. Retain status letters and addition/removal signs; color alone is not a label.
 
 ### 5.6 Motion
 
@@ -333,7 +333,7 @@ Panel changes should not delay focus or obscure a Git operation. Prefer direct s
 
 ### 6.1 Design rules
 
-These are macOS defaults from [the keymap](../crates/grove-ui/src/keymap/mod.rs), not every proposed product shortcut. Text entry takes precedence over unmodified shell shortcuts. Scope `Space` and `⌫` to the focused Changes surface. A discard shortcut opens a prompt; it never means immediate deletion. Keep menu actions, tooltips and shortcut help consistent with these defaults.
+These are macOS defaults from [the keymap](../crates/ui/src/keymap/mod.rs), not every proposed product shortcut. Text entry takes precedence over unmodified shell shortcuts. Scope `Space` and `⌫` to the focused Changes surface. A discard shortcut opens a prompt; it never means immediate deletion. Keep menu actions, tooltips and shortcut help consistent with these defaults.
 
 ### 6.2 Global
 
@@ -418,43 +418,43 @@ These are macOS defaults from [the keymap](../crates/grove-ui/src/keymap/mod.rs)
 
 ### 6.9 The keymap file
 
-Open `~/Library/Application Support/Grove/keymap.json` from Settings → Key Bindings. Restart Grove after editing. Later entries in the same context take precedence. `null` unbinds a key. If validation fails, Grove keeps the default bindings and reports the error.
+Open `keymap.json` from Settings → Key Bindings. Restart Better Git after editing. Later entries in the same context take precedence. `null` unbinds a key. If validation fails, Better Git keeps the default bindings and reports the error. Existing bindings with `grove::` action names or the `GroveShell` and `GrovePanel` contexts still load.
 
 ```json
 {
   "bindings": [
-    { "key": "ctrl-g t", "action": "grove::ToggleFileTree", "context": "ChangesList && !Input" },
+    { "key": "ctrl-g t", "action": "better_git::ToggleFileTree", "context": "ChangesList && !Input" },
     { "key": "cmd-k", "action": null }
   ]
 }
 ```
 
-Use GPUI notation with spaces between strokes. Check the active key contexts in [the shell](../crates/grove-ui/src/shell/mod.rs): for example `GroveShell`, `Graph`, `Sidebar`, `ChangesWorkspace`, `ChangesList`, `ChangesDiff` and `DiffViewer`. An action name is not a translated menu label.
+Use GPUI notation with spaces between strokes. Check the active key contexts in [the shell](../crates/ui/src/shell/mod.rs): for example `BetterGitShell`, `Graph`, `Sidebar`, `ChangesWorkspace`, `ChangesList`, `ChangesDiff` and `DiffViewer`. An action name is not a translated menu label.
 
 ## 7. Component mapping
 
 | Surface | Implementation | Responsibility |
 |---|---|---|
-| Window and panels | [Shell](../crates/grove-ui/src/shell/mod.rs), [workspace](../crates/grove-ui/src/shell/workspace.rs) | GPUI Kit Root, TitleBar, horizontal and vertical resizable groups, tab strip and footer. The shell owns focus and action dispatch. |
-| Repository context | [Session](../crates/grove-ui/src/shell/session.rs), [Welcome](../crates/grove-ui/src/shell/welcome.rs) | Per-tab data, navigation, recent repositories and open errors |
-| History | [Graph](../crates/grove-ui/src/shell/graph_canvas.rs), [inspector](../crates/grove-ui/src/shell/inspector.rs) | Virtual rows, painted lanes and badges, parent and file selection |
-| Changes | [Files and Output](../crates/grove-ui/src/shell/changes.rs), [composer](../crates/grove-ui/src/shell/composer.rs) | Grouped rows, drag targets, input and textarea drafts, confirmation and result feedback |
-| Patch review | [Diff pane](../crates/grove-ui/src/shell/diff_pane.rs), [partial actions](../crates/grove-ui/src/shell/partial.rs) | Shared GPUI Diff, marker ruler, scope checks and selection mapping |
-| Sync | [Dialog](../crates/grove-ui/src/shell/sync/dialog.rs), [view](../crates/grove-ui/src/shell/sync/dialog/view.rs), [transfer](../crates/grove-ui/src/shell/sync.rs) | Review snapshot, task-specific controls, confirmation and cancellable transfers |
-| App-level surfaces | [Menu](../crates/grove-app/src/menu.rs), [palette](../crates/grove-ui/src/views/palette.rs), [shortcuts](../crates/grove-ui/src/views/shortcuts.rs), [settings](../crates/grove-ui/src/views/settings.rs) | Native menu, Command and Dialog overlays, separate preferences window |
+| Window and panels | [Shell](../crates/ui/src/shell/mod.rs), [workspace](../crates/ui/src/shell/workspace.rs) | GPUI Kit Root, TitleBar, horizontal and vertical resizable groups, tab strip and footer. The shell owns focus and action dispatch. |
+| Repository context | [Session](../crates/ui/src/shell/session.rs), [Welcome](../crates/ui/src/shell/welcome.rs) | Per-tab data, navigation, recent repositories and open errors |
+| History | [Graph](../crates/ui/src/shell/graph_canvas.rs), [inspector](../crates/ui/src/shell/inspector.rs) | Virtual rows, painted lanes and badges, parent and file selection |
+| Changes | [Files and Output](../crates/ui/src/shell/changes.rs), [composer](../crates/ui/src/shell/composer.rs) | Grouped rows, drag targets, input and textarea drafts, confirmation and result feedback |
+| Patch review | [Diff pane](../crates/ui/src/shell/diff_pane.rs), [partial actions](../crates/ui/src/shell/partial.rs) | Shared GPUI Diff, marker ruler, scope checks and selection mapping |
+| Sync | [Dialog](../crates/ui/src/shell/sync/dialog.rs), [view](../crates/ui/src/shell/sync/dialog/view.rs), [transfer](../crates/ui/src/shell/sync.rs) | Review snapshot, task-specific controls, confirmation and cancellable transfers |
+| App-level surfaces | [Menu](../crates/app/src/menu.rs), [palette](../crates/ui/src/views/palette.rs), [shortcuts](../crates/ui/src/views/shortcuts.rs), [settings](../crates/ui/src/views/settings.rs) | Native menu, Command and Dialog overlays, separate preferences window |
 
 Keep Git semantics in the existing services and adapters. Use the same action for equivalent menu, keyboard and toolbar paths. Do not add another dock, status strip or panel heading solely to duplicate a control already in context.
 
 ## 8. Accessibility and internationalization
 
 - Keep focus distinguishable from selection: the panel has a focused top edge, controls have their own focus treatment, and selected rows have a separate fill. Provide roles, names and selected states for custom controls.
-- The [contrast tests](../crates/grove-theme/src/contrast.rs) check designated foreground/background pairs in both built-in themes. They are not a full accessibility audit. Verify VoiceOver, larger text and keyboard-only operation separately.
+- The [contrast tests](../crates/theme/src/contrast.rs) check designated foreground/background pairs in both built-in themes. They are not a full accessibility audit. Verify VoiceOver, larger text and keyboard-only operation separately.
 - Respect Reduce Transparency when deciding whether to use translucent surfaces. Zoom is bounded to 80–200% and changes the window rem size; fixed pixel dimensions do not all scale with it.
 - Prefer [locale entries](../locales/en-US.json) for user-facing text. Some controls still use English literals. Test longer labels before claiming complete localization.
 
 ## 9. Implementation notes
 
-The [watcher bridge](../crates/grove-ui/src/shell/watch.rs) refreshes the affected repository after external changes. Preserve drafts and avoid reloading history for ordinary working-tree edits. A watcher warning must leave manual refresh usable.
+The [watcher bridge](../crates/ui/src/shell/watch.rs) refreshes the affected repository after external changes. Preserve drafts and avoid reloading history for ordinary working-tree edits. A watcher warning must leave manual refresh usable.
 
 When changing this baseline, check the following in a disposable repository:
 
@@ -464,4 +464,4 @@ When changing this baseline, check the following in a disposable repository:
 4. Reject a commit with a hook, inspect Git Output, retry the same draft, then check History and the resulting tree. Verify keyboard dispatch after the last diff disappears.
 5. Hide panels, restore them with `1`–`5`, and close Settings with `⌘W` without closing the active tab. Check the log for late window events.
 
-See the [GPUI acceptance test](../crates/grove-ui/src/shell/acceptance.rs) and [M2 acceptance notes](m2-acceptance.md) for automated coverage and reproduction. Keep future workflows in the proposed sections until their actions and safeguards exist.
+See the [GPUI acceptance test](../crates/ui/src/shell/acceptance.rs) and [M2 acceptance notes](m2-acceptance.md) for automated coverage and reproduction. Keep future workflows in the proposed sections until their actions and safeguards exist.

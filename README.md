@@ -1,4 +1,4 @@
-# Grove
+# Better Git
 
 A keyboard-first, professional Git client for heavy Git users. Built with Rust and gpui, MIT licensed.
 
@@ -8,7 +8,7 @@ A keyboard-first, professional Git client for heavy Git users. Built with Rust a
 
 Press `1`–`5` to focus branches, list, inspector/composer, diff or Git Output. Use `⌥⌘1`, `⌥⌘3` and `⌥⌘4` to toggle branches, details or preview. Git Output shares the preview area; press `4` to return to the diff.
 
-Press **⌘K** to open the commit composer and **⌘Enter** to submit. **Amend** (⌘⇧A) includes staged changes; **Reword** changes only the previous commit message. Both require confirmation. Sign-off adds a `Signed-off-by` trailer, independent of Git signing. Grove uses your Git hooks and signing configuration and shows failures below the editor.
+Press **⌘K** to open the commit composer and **⌘Enter** to submit. **Amend** (⌘⇧A) includes staged changes; **Reword** changes only the previous commit message. Both require confirmation. Sign-off adds a `Signed-off-by` trailer, independent of Git signing. Better Git uses your Git hooks and signing configuration and shows failures below the editor.
 
 Open a repository with `⌘O`, click Changes and press `2` to focus the file list. Use `↑` / `↓` to select a file, `Space` to stage or unstage the whole file, and `⌘R` to force a refresh. A partially staged file appears in both groups.
 
@@ -17,7 +17,7 @@ For partial staging, press `Enter` from the file list to focus the diff. Choose 
 ### Working with several files
 
 - Switch between **Tree** and **Flat**. Click a directory to collapse it. `⌘`-click toggles individual files; `Shift`-click selects a range of visible rows. `Space` or the toolbar stages or unstages the selection. Do not mix staged and unstaged rows in one action. Drag files onto the **Staged** or **Unstaged** heading to move them.
-- Right-click untracked files and choose **Add to .gitignore…** to preview literal, root-relative rules. **File → Edit .gitignore…** also works without a selection. Grove checks for external edits before replacing the file and rejects symlinks.
+- Right-click untracked files and choose **Add to .gitignore…** to preview literal, root-relative rules. **File → Edit .gitignore…** also works without a selection. Better Git checks for external edits before replacing the file and rejects symlinks.
 - **Commit Template** reads Git's `commit.template`. **Recent Messages** offers the last ten first-parent commits. Both insert into an empty new-commit draft without replacing your work.
 - In **Git Output**, click an entry to expand or collapse output, right-click to copy the redacted command, or choose **Failures Only**. The log records repository Git writes, not libgit2 reads or non-Git file edits.
 
@@ -25,14 +25,14 @@ For partial staging, press `Enter` from the file list to focus the diff. Choose 
 
 Use the File menu or `⌘⇧P` for **Open in Terminal**, **Open in Editor**, **Reveal in Finder** and **Copy Repository Path**. `⌘,` opens Appearance, Git, Diff, Key Bindings and Advanced settings. The macOS application names can also be edited as `git.terminal` and `git.editor` in `settings.toml`.
 
-**Settings → Git → GitHub avatars in History** is off by default. When enabled for GitHub repositories or repositories without a remote, Grove looks up visible authors, co-authors and committers using their commit email or GitHub noreply ID. The list and inspector share an in-memory cache, including failed lookups, until Grove quits.
+**Settings → Git → GitHub avatars in History** is off by default. When enabled for GitHub repositories or repositories without a remote, Better Git looks up visible authors, co-authors and committers using their commit email or GitHub noreply ID. The list and inspector share an in-memory cache, including failed lookups, until Better Git quits.
 
-Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Application Support/Grove/`. Restart Grove after editing. Later entries take precedence in the same context, `null` unbinds a key, and an invalid file leaves defaults in place. For example:
+Open `keymap.json` from Key Bindings. On macOS, new installations store it in `~/Library/Application Support/Better Git/`. Existing Grove installations can continue using their [application data directory](docs/04-storage-model.md#2-file-locations). Restart Better Git after editing. Later entries take precedence in the same context, `null` unbinds a key, and an invalid file leaves defaults in place. For example:
 
 ```json
 {
   "bindings": [
-    { "key": "ctrl-g t", "action": "grove::ToggleFileTree", "context": "ChangesList && !Input" },
+    { "key": "ctrl-g t", "action": "better_git::ToggleFileTree", "context": "ChangesList && !Input" },
     { "key": "cmd-k", "action": null }
   ]
 }
@@ -51,12 +51,12 @@ Open `keymap.json` from Key Bindings. On macOS it lives in `~/Library/Applicatio
 
 ### Live refresh
 
-Each open tab watches its own working tree and Git metadata. Changes and the selected diff refresh after saves or external staging. Branch switches, commits and ref updates also refresh History. Linked worktrees share ref updates but keep their own HEAD and index. Grove reacts to the first edit immediately and groups follow-up notifications after 50 ms of quiet, preserving drafts and unchanged diff selections. If watching is unavailable, the status bar shows a warning and `⌘R` still works.
+Each open tab watches its own working tree and Git metadata. Changes and the selected diff refresh after saves or external staging. Branch switches, commits and ref updates also refresh History. Linked worktrees share ref updates but keep their own HEAD and index. Better Git reacts to the first edit immediately and groups follow-up notifications after 50 ms of quiet, preserving drafts and unchanged diff selections. If watching is unavailable, the status bar shows a warning and `⌘R` still works.
 
 ### Discard and undo
 
 - **Discard** (`⌫`) requires confirmation. In the file list it restores the selected unstaged file from the index, or permanently deletes one untracked file. In the unfiltered **Unstaged** diff it reverses only the selected lines or indicated hunk. Removing all lines of an untracked file deletes it. Staged changes are kept. Symlinks, oversized working files and conflicts are excluded.
-- **Batch discard** checks all selected files before writing. For a mixed selection, Grove runs `git restore` first and `git clean` second. These commands are not one atomic transaction. Check Git Output if either fails.
+- **Batch discard** checks all selected files before writing. For a mixed selection, Better Git runs `git restore` first and `git clean` second. These commands are not one atomic transaction. Check Git Output if either fails.
 - **Undo Last Commit** in the commit composer moves the current local branch to its parent after confirmation. It leaves the index and working files intact, so the difference between the parent and the index is staged. Existing drafts are preserved; an empty draft receives the undone message. Remote branches do not move. Undo requires a single available parent and is disabled on detached HEAD, root commits, merges and during Git operations.
 - **Undo Last Commit cannot recover discarded edits.** Review the path and scope before confirming. Refresh with `⌘R` if an external change invalidates a preview.
 
@@ -65,16 +65,16 @@ Each open tab watches its own working tree and Git metadata. Changes and the sel
 ```sh
 cargo xtask check-arch
 cargo test --workspace
-cargo run -p grove-app
+cargo run -p app
 ```
 
 See the [M2 acceptance notes](docs/m2-acceptance.md) for the isolated commit and live-refresh checks.
 
-## Why Grove
+## Why Better Git
 
 Every existing client has a visible gap. We surveyed community discussions and mainstream products; the findings are in [docs/research](docs/research/pain-points.md).
 
-| Gap | Grove's answer |
+| Gap | Better Git's answer |
 |---|---|
 | Electron clients stall on large repositories | Native Rust and GPU rendering; the commit graph and diffs are fully virtualized |
 | Cluttered interfaces | One main layout with progressive disclosure |

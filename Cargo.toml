@@ -1,20 +1,20 @@
 [workspace]
 default-members = [
-    "crates/grove-core",
-    "crates/grove-git",
-    "crates/grove-store",
-    "crates/grove-theme",
-    "crates/grove-ui",
-    "crates/grove-app",
+    "crates/core",
+    "crates/git",
+    "crates/store",
+    "crates/theme",
+    "crates/ui",
+    "crates/app",
     "xtask",
 ]
 members = [
-    "crates/grove-core",
-    "crates/grove-git",
-    "crates/grove-store",
-    "crates/grove-theme",
-    "crates/grove-ui",
-    "crates/grove-app",
+    "crates/core",
+    "crates/git",
+    "crates/store",
+    "crates/theme",
+    "crates/ui",
+    "crates/app",
     "xtask",
 ]
 resolver = "3"
@@ -23,7 +23,7 @@ resolver = "3"
 authors = ["Clover You"]
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/clovu/grove"
+repository = "https://github.com/clovu/better-git"
 version = "0.1.0"
 
 [workspace.lints.rust]
@@ -37,11 +37,11 @@ todo = "warn"
 
 [workspace.dependencies]
 # Internal crates
-grove-core = { path = "crates/grove-core" }
-grove-git = { path = "crates/grove-git" }
-grove-store = { path = "crates/grove-store" }
-grove-theme = { path = "crates/grove-theme" }
-grove-ui = { path = "crates/grove-ui" }
+app_core = { package = "core", path = "crates/core" }
+git = { path = "crates/git" }
+store = { path = "crates/store" }
+app_theme = { package = "theme", path = "crates/theme" }
+ui = { path = "crates/ui" }
 
 # UI (single GPUI facade across the workspace)
 gpui-kit = { version = "=0.13.0", features = ["syntect"] }
@@ -94,7 +94,7 @@ opt-level = 3
 [profile.dev.package.taffy]
 opt-level = 3
 
-[profile.dev.package.grove-ui]
+[profile.dev.package.ui]
 opt-level = 2
 
 [profile.release]

@@ -7,7 +7,7 @@
 
 ## 1. Positioning
 
-**Grove is a keyboard-first, professional Git client for heavy Git users**: the feature coverage of Fork or Tower, the keyboard efficiency of Sublime Merge or lazygit, IDEA-grade diff and conflict resolution, and native Rust performance.
+**Better Git is a keyboard-first, professional Git client for heavy Git users**: the feature coverage of Fork or Tower, the keyboard efficiency of Sublime Merge or lazygit, IDEA-grade diff and conflict resolution, and native Rust performance.
 
 | Dimension | Positioning |
 |---|---|
@@ -18,7 +18,7 @@
 
 ### 1.1 Problems to solve
 
-| Pain point | Grove's answer |
+| Pain point | Better Git's answer |
 |---|---|
 | A. Performance: Electron clients stall on large repositories | Native Rust with GPU rendering; the commit graph and diffs are fully virtualized and computed in chunks in the background |
 | B. Cluttered UI: elements piled up, layouts hard to follow | A single main layout with progressive disclosure; toolbars hold only the frequent actions of the current view, and everything else goes into context menus and the command palette |
@@ -39,7 +39,7 @@
 
 ### 1.3 Differentiation
 
-Relative to existing clients, Grove does all five of the following at once; each existing client does only some of them:
+Relative to existing clients, Better Git does all five of the following at once; each existing client does only some of them:
 
 1. Native performance on large repositories.
 2. A complete keyboard system plus a command palette.
@@ -69,7 +69,7 @@ Relative to existing clients, Grove does all five of the following at once; each
 | S5. History archaeology | Search commits → open a file → blame → line history | Every step supports going back and forward |
 | S6. Large repository | Open a repository with 100,000 commits | Meets the performance targets in §4 |
 | S7. Several repositories in parallel | Several repository tabs, one per worktree | Switching is instant and each tab keeps its state |
-| S8. Working with the terminal | Moving between Grove and the command line | A change on either side shows up on the other within 100ms |
+| S8. Working with the terminal | Moving between Better Git and the command line | A change on either side shows up on the other within 100ms |
 
 ## 3. Functional requirements
 
@@ -88,7 +88,7 @@ Milestone numbers (M0–M6) are defined in the [Roadmap](05-roadmap.md).
 
 | ID | Requirement | Priority | Milestone |
 |---|---|---|---|
-| FR-REPO-01 | Open a local repository: folder picker, drag into the window, `grove <path>` on the command line | P0 | M1 |
+| FR-REPO-01 | Open a local repository: folder picker, drag into the window, `better-git <path>` on the command line | P0 | M1 |
 | FR-REPO-02 | Welcome screen: recent repositories (pin, remove, show in Finder, copy path), open, clone, initialize | P0 | M1 |
 | FR-REPO-03 | Multiple repository tabs: switch, close, reorder; restore the previous tabs after a restart | P0 | M1 |
 | FR-REPO-04 | Clone: URL, target directory, recursive submodules, progress and cancellation; credentials go through git's credential helper | P0 | M3 |
@@ -220,7 +220,7 @@ Milestone numbers (M0–M6) are defined in the [Roadmap](05-roadmap.md).
 | FR-SAFE-03 | One-step undo: undo the most recent operation that changed a ref | P1 | — |
 | FR-SAFE-04 | Automatic backup of uncommitted changes before destructive operations | P1 | — |
 | FR-SAFE-05 | Force push uses `--force-with-lease` by default | P0 | M3 |
-| FR-SAFE-06 | Git output log: the git commands Grove actually ran, with exit codes and output | P0 | M2 |
+| FR-SAFE-06 | Git output log: the git commands Better Git actually ran, with exit codes and output | P0 | M2 |
 
 ### 3.12 Settings and miscellaneous
 
@@ -251,9 +251,9 @@ Measured on an Apple Silicon Mac with a medium-sized monorepo of 100,000 commits
 
 | ID | Requirement |
 |---|---|
-| NFR-REL-01 | No private repository formats. Whenever Grove is closed, the repository remains fully usable from the git command line |
-| NFR-REL-02 | Grove never writes files inside `.git` directly; every write is performed by git |
-| NFR-REL-03 | Grove detects the git version at startup; when a capability is missing it degrades gracefully and tells the user instead of failing |
+| NFR-REL-01 | No private repository formats. Whenever Better Git is closed, the repository remains fully usable from the git command line |
+| NFR-REL-02 | Better Git never writes files inside `.git` directly; every write is performed by git |
+| NFR-REL-03 | Better Git detects the git version at startup; when a capability is missing it degrades gracefully and tells the user instead of failing |
 
 ### 4.3 Privacy
 

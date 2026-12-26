@@ -68,14 +68,14 @@ Relevant fields of `WindowOptions`:
 
 The following comes from the [gpui-kit documentation](https://gpui-kit.com/component) (v0.13.0).
 
-**Components** (those relevant to Grove):
+**Components** (those relevant to Better Git):
 
 - Basic: Button, Icon, Kbd, Tooltip, Badge, Tag, Skeleton, Spinner, Progress, Alert.
 - Form: Input, Textarea, Editor, Select, Combobox, Checkbox, Switch, Form.
 - Layout: Root, Dialog, Notification, Popover, Resizable, Scrollable, Sheet, Sidebar, StatusBar, Toolbar, Settings.
 - Advanced: Diff, Command, List, Menu, DataTable, Dock, Tabs, Tree, VirtualList.
 
-**Capabilities that matter to Grove:**
+**Capabilities that matter to Better Git:**
 
 | Component | Verified capabilities | Limits |
 |---|---|---|
@@ -89,7 +89,7 @@ The following comes from the [gpui-kit documentation](https://gpui-kit.com/compo
 ### 1.6 macOS visual style
 
 - The research found no documented macOS 26 Liquid Glass adaptation in gpui. See the Zed community discussion [zed#38233](https://github.com/zed-industries/zed/discussions/38233).
-- Conclusion: Grove aims for a modern macOS feel (a transparent title bar, materials, rounded cards) rather than a pixel-exact copy of any system version. Every visual parameter is a theme token and can follow the system as it evolves.
+- Conclusion: Better Git aims for a modern macOS feel (a transparent title bar, materials, rounded cards) rather than a pixel-exact copy of any system version. Every visual parameter is a theme token and can follow the system as it evolves.
 
 ### 1.7 Build requirements
 
@@ -120,7 +120,7 @@ Conclusion: git2 handles structured reads and the git CLI handles writes, with r
 ## 4. Licensing ✅
 
 - From the Zed repository's README: "Zed source code is licensed primarily under GPL-3.0-or-later, with Apache-2.0 components where marked."
-- Consequence: Grove is MIT licensed and **must not copy code from the GPL parts of the Zed repository**. It may only borrow design ideas. gpui (Apache-2.0) and gpui-kit (Apache-2.0) can be used normally as dependencies.
+- Consequence: Better Git is MIT licensed and **must not copy code from the GPL parts of the Zed repository**. It may only borrow design ideas. gpui (Apache-2.0) and gpui-kit (Apache-2.0) can be used normally as dependencies.
 
 ## 5. Layered architecture references
 

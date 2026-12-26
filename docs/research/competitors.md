@@ -5,7 +5,7 @@
 
 ## Summary
 
-Grove's best position combines Fork's drag-and-drop interaction, Sublime Merge's command palette and key binding system, Tower's safety story, and gitui-level performance, while avoiding GitHub Desktop's minimalism and GitKraken's subscription model.
+Better Git's best position combines Fork's drag-and-drop interaction, Sublime Merge's command palette and key binding system, Tower's safety story, and gitui-level performance, while avoiding GitHub Desktop's minimalism and GitKraken's subscription model.
 
 ## 1. Clients at a glance
 
@@ -21,7 +21,7 @@ Grove's best position combines Fork's drag-and-drop interaction, Sublime Merge's
 | lazygit | The most popular Git TUI | Hunk and line-level staging, interactive rebase, bisect, shows the underlying git commands | Information density limited by the terminal, weak mouse support | Open source; Go | [GitHub](https://github.com/jesseduffield/lazygit), [five-year retrospective](https://jesseduffield.com/Lazygit-5-Years-On), [review](https://www.bwplotka.dev/2025/lazygit) |
 | gitui | A very fast Rust TUI | Fast rendering on large repositories, low memory use, asynchronous and responsive | Weaker than lazygit on rebase, conflicts, and worktrees | Open source; Rust | [GitHub](https://github.com/gitui-org/gitui), [comparison](https://www.heyuan110.com/posts/ai/2026-09-02-gitui-vs-lazygit), [Faun](https://faun.dev/toolbox/gitui-vs-lazygit) |
 | Gittyup | The open-source continuation of GitAhead | Free, available on Linux, covers everyday operations | Mediocre performance, small community | Open source; Qt and libgit2 | [GitHub](https://github.com/Murmele/Gittyup), [performance test](https://gitcomet.dev/best-git-gui-for-linux) |
-| Zed git integration | Native git in an editor, built on gpui like Grove | Changes from the external CLI show up immediately, hunk-level staging, inline blame | Line-by-line staging unfinished; mixing staged and unstaged changes has been criticized | Ships with Zed; gpui | [Blog](https://zed.dev/blog/git), [docs](https://zed.dev/docs/git), [Git Together](https://zed.dev/blog/lets-git-together) |
+| Zed git integration | Native git in an editor, built on gpui like Better Git | Changes from the external CLI show up immediately, hunk-level staging, inline blame | Line-by-line staging unfinished; mixing staged and unstaged changes has been criticized | Ships with Zed; gpui | [Blog](https://zed.dev/blog/git), [docs](https://zed.dev/docs/git), [Git Together](https://zed.dev/blog/lets-git-together) |
 
 ## 2. Baseline features
 
@@ -85,4 +85,4 @@ Mature clients have all of these. They form the mandatory scope for v0.1.
 
 It omits in-app conflict resolution, multiple stashes, multiple accounts, a full interactive rebase, and advanced graph operations. Issue 19714 shows community requests going unanswered for years; this is a positioning choice, not a lack of capability.
 
-The lesson for Grove: do not choose between "minimal" and "full-featured". Use **progressive disclosure** to serve both. Show frequent operations by default, and tuck advanced ones into panels, context menus, and a `…` menu.
+The lesson for Better Git: do not choose between "minimal" and "full-featured". Use **progressive disclosure** to serve both. Show frequent operations by default, and tuck advanced ones into panels, context menus, and a `…` menu.
