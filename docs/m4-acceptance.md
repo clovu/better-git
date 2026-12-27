@@ -10,7 +10,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | HIST-09 | Accepted | Find commits by message, author, SHA, date and path. Open results in History, test no matches and time first results on 100k commits (<1s). |
 | SEARCH-02 | Accepted | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
 | HIST-06 file | Accepted | From a changed file follow renames and inspect earlier versions without checkout. |
-| HIST-06 line | Pending | Select a line and trace edits across revisions, compare with git log -L. |
+| HIST-06 line | Accepted | Select a line and trace edits across revisions, compare with git log -L. |
 | HIST-07 | Pending | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
 | SAFE-02 | Pending | Find a discarded tip in a ref log after reset, preview and recover on a new branch. Cancel then confirm current branch restore. |
 | STASH-01/02 save | Pending | Save all or selected paths in Changes including optional untracked; verify unrelated work and index. |
@@ -47,3 +47,7 @@ After restoring desktop access, tested smptxt → sample.txt → Escape twice, m
 ### HIST-06 · File history
 
 From the inspector clock and Changes → right-click → File History, followed five versions of doc space/笔记.txt, including 66156b5 with both names, to doc space/old [a].txt at 8d8d070. Confirmed the historical text with git show and the order with git log --follow. Fixed the narrow selection area and excessive space below short files, rebuilt and checked the one-commit and five-commit views at both window sizes. Escape dismissed the preview. From Changes, selecting bf90af2 → Show in History opened the correct graph row, inspector and beta → beta revised diff. HEAD stayed at b2d07c3, the index stayed clean and the local-only sixth line was untouched. An adapter regression covers a tab, brackets, deletion and missing paths.
+
+### HIST-06 · Line history
+
+Native debug build: clicked the second line of 笔记.txt at b2d07c3 and checked the four edits (including the indent, excluding the pure rename) against git log -L. Back to File → first line showed only +alpha. Repeated on the second line at bf90af2: two edits under old [a].txt. Checked compact and zoomed layouts. Clicking 8d8d070 opened Original notes with all five added lines. Git confirmed main, clean index and the same local-only addition. Adapter tests also check shifted lines, a colon in the path and invalid line numbers.

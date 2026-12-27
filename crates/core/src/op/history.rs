@@ -65,3 +65,10 @@ pub struct FileRevision {
     pub previous_path: Option<String>,
     pub deleted: bool,
 }
+
+#[derive(Debug, Clone)]
+pub struct LineRevision {
+    pub commit: SearchHit,
+    /// Git tracks ranges, so one line can originate from several earlier ones.
+    pub edits: Vec<String>,
+}

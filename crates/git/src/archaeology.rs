@@ -117,3 +117,56 @@ pub(super) fn file_text(repo: &RepoHandle, at: CommitId, path: &str) -> Result<S
     }
     String::from_utf8(blob.content().to_vec()).map_err(|_| unavailable("File is not UTF-8 text."))
 }
+
+pub(super) fn line_history(
+    repo: &RepoHandle,
+    at: CommitId,
+    path: &str,
+    line: usize,
+) -> Result<Vec<app_core::op::history::LineRevision>> {
+    use app_core::op::history::LineRevision;
+    if line == 0 {
+        return Err(unavailable("Choose a line number starting at 1."));
+    }
+    let data = output(
+        Command::new("git").current_dir(&repo.workdir).args([
+            "--literal-pathspecs",
+            "log",
+            "--no-color",
+            "--no-notes",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-show-signature",
+            "--format=%x00%H%x00%an%x00%cs%x00%s%x00",
+            "-L",
+            &format!("{line},{line}:{path}"),
+            &at.to_hex(),
+            "--",
+        ]),
+        "git log -L",
+    )?;
+    let data = String::from_utf8_lossy(&data);
+    let fields = data.split('\0').skip(1).collect::<Vec<_>>();
+    let (records, rest) = fields.as_chunks::<5>();
+    if !rest.is_empty() {
+        return Err(unavailable("Incomplete line history record."));
+    }
+    records
+        .iter()
+        .map(|[hash, author, date, subject, patch]| {
+            let commit = SearchHit {
+                id: CommitId::from_hex(hash)?,
+                author: author.to_string(),
+                date: date.to_string(),
+                subject: subject.to_string(),
+            };
+            let edits = patch
+                .lines()
+                .skip_while(|line| !line.starts_with("@@ "))
+                .filter(|line| line.starts_with(['+', '-']))
+                .map(str::to_owned)
+                .collect();
+            Ok(LineRevision { commit, edits })
+        })
+        .collect()
+}

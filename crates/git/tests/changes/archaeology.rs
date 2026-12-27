@@ -37,3 +37,33 @@ fn file_history_tracks_literal_names_without_reading_worktree() {
         "local draft"
     );
 }
+
+#[test]
+fn line_history_follows_moved_lines_at_the_selected_revision() {
+    let f = Fixture::new();
+    f.write("old", "alpha\nbeta\ngamma\nend\n");
+    f.git(&["add", "."]);
+    f.git(&["commit", "-qm", "Initial"]);
+    let path = "new [x]:文";
+    f.git(&["mv", "old", path]);
+    f.git(&["commit", "-qm", "Rename"]);
+    f.write(path, "extra\nalpha\nbeta\ngamma\nend\n");
+    f.git(&["commit", "-qam", "Insert"]);
+    let before = Git2Reader.head_oid(&f.repo).unwrap().unwrap();
+    f.write(path, "extra\nalpha\nbeta revised\ngamma\nend\n");
+    f.git(&["commit", "-qam", "Revise"]);
+    let at = Git2Reader.head_oid(&f.repo).unwrap().unwrap();
+    assert!(Git2Reader.line_history(&f.repo, at, path, 0).is_err());
+    assert!(Git2Reader.line_history(&f.repo, at, path, 50).is_err());
+    let rows = Git2Reader.line_history(&f.repo, at, path, 3).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].edits, ["-beta", "+beta revised"]);
+    assert_eq!(rows[1].edits, ["+beta"]);
+    assert_eq!(
+        Git2Reader
+            .line_history(&f.repo, before, path, 3)
+            .unwrap()
+            .len(),
+        1
+    );
+}

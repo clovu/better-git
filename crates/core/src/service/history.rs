@@ -66,6 +66,15 @@ impl HistoryService {
     pub fn file_text(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
         self.reader.file_text(repo, at, path)
     }
+    pub fn line_history(
+        &self,
+        repo: &RepoHandle,
+        at: CommitId,
+        path: &str,
+        line: usize,
+    ) -> Result<Vec<crate::op::history::LineRevision>> {
+        self.reader.line_history(repo, at, path, line)
+    }
     pub fn search_commits(
         &self,
         repo: &RepoHandle,

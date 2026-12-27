@@ -1,5 +1,7 @@
 //! Read-only file timeline. Selection never touches the worktree or the graph
 //! until the user explicitly follows a commit.
+mod line_history;
+
 use super::*;
 use app_core::op::history::FileRevision;
 use gpui_kit::component::{WindowExt as _, tooltip::Tooltip};
@@ -12,6 +14,7 @@ struct Timeline {
     lines: Vec<SharedString>,
     widest: Option<usize>,
     note: String,
+    trace: Option<line_history::Trace>,
     preview: Option<gpui_kit::Task<()>>,
 }
 
@@ -136,6 +139,11 @@ impl Timeline {
 impl Render for Timeline {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = AppState::global(cx).active_theme.clone();
+        if let Some(trace) = &self.trace {
+            return trace
+                .render(&self.revisions[self.selected], &theme, w, cx)
+                .into_any_element();
+        }
         let owner = cx.entity();
         let list = gpui_kit::uniform_list(
             "file-revisions",
@@ -159,7 +167,18 @@ impl Render for Timeline {
                 let theme = &AppState::global(cx).active_theme;
                 range
                     .map(|ix| {
+                        let owner = owner.clone();
+                        let hover = to_hsla(theme.colors.bg_hover);
                         h_flex()
+                            .id(("history-line", ix))
+                            .test_support()
+                            .role(gpui_kit::Role::Button)
+                            .aria_label(format!("History of line {}", ix + 1))
+                            .cursor_pointer()
+                            .hover(move |d| d.bg(hover))
+                            .on_click(move |_, _, cx| {
+                                owner.update(cx, |view, cx| view.trace_line(ix + 1, cx))
+                            })
                             .h(px(22.))
                             .gap(px(12.))
                             .px(px(8.))
@@ -208,25 +227,32 @@ impl Render for Timeline {
         let needed = (self.lines.len() * 22 + 16).max(self.revisions.len() * 50);
         let height = (w.viewport_size().height - px(235.))
             .clamp(px(160.), px(needed.clamp(180, 500) as f32));
-        v_flex().gap(px(10.)).child(header).child(
-            h_flex()
-                .h(height)
-                .gap(px(10.))
-                .child(div().w(gpui_kit::relative(0.33)).h_full().child(list))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .rounded(px(6.))
-                        .bg(to_hsla(theme.colors.bg_muted))
-                        .py(px(8.))
-                        .when(self.note.is_empty(), |d| d.child(code))
-                        .when(!self.note.is_empty(), |d| {
-                            d.child(div().px(px(12.)).child(self.note.clone()))
-                        }),
-                ),
-        )
+        v_flex()
+            .gap(px(10.))
+            .child(header)
+            .child(
+                h_flex()
+                    .h(height)
+                    .gap(px(10.))
+                    .child(div().w(gpui_kit::relative(0.33)).h_full().child(list))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .rounded(px(6.))
+                            .bg(to_hsla(theme.colors.bg_muted))
+                            .py(px(8.))
+                            .when(self.note.is_empty(), |d| d.child(code))
+                            .when(!self.note.is_empty(), |d| {
+                                d.child(div().px(px(12.)).child(self.note.clone()))
+                            }),
+                    ),
+            )
+            .when(!self.lines.is_empty(), |d| {
+                d.child(metadata(&theme).child("Click a line to see its edit history."))
+            })
+            .into_any_element()
     }
 }
 
@@ -254,6 +280,7 @@ impl BetterGitShell {
                 lines: Vec::new(),
                 widest: None,
                 note: "Loading file history…".into(),
+                trace: None,
                 preview: None,
             };
             view.load(at, path, cx);

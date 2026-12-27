@@ -51,6 +51,15 @@ impl GitReader for Git2Reader {
     fn file_text(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
         crate::archaeology::file_text(repo, at, path)
     }
+    fn line_history(
+        &self,
+        repo: &RepoHandle,
+        at: CommitId,
+        path: &str,
+        line: usize,
+    ) -> Result<Vec<app_core::op::history::LineRevision>> {
+        crate::archaeology::line_history(repo, at, path, line)
+    }
     fn search_commits(
         &self,
         repo: &RepoHandle,
