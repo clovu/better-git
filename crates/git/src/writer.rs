@@ -71,6 +71,7 @@ impl GitWriter for CliWriter {
             }
             Operation::Branch(request) => return crate::branch::execute(repo, request, sink),
             Operation::SaveStash(req) => return crate::stash::save(repo, req, sink),
+            Operation::ManageStash(req) => return crate::stash::manage(repo, req, sink),
             Operation::StashUnstaged(message) => {
                 let snap = Git2Reader.changes(repo)?;
                 if message.trim().is_empty()

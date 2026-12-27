@@ -259,3 +259,4 @@ impl BetterGitShell {
         w.on_next_frame(move |w, cx| message.update(cx, |state, cx| state.focus(w, cx)));
     }
 }
+mod browser;

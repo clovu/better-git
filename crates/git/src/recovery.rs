@@ -75,11 +75,20 @@ pub(super) fn check_paths(
     let diff = repo
         .diff_tree_to_tree(Some(&before), Some(&after), None)
         .map_err(err)?;
+    Ok((diff.deltas().len(), blocked_addition(handle, &diff)?))
+}
+
+/// Shared preflight for restores: a new path may collide with ignored data
+/// or pass through an existing symlink to a different directory.
+pub(super) fn blocked_addition(
+    handle: &RepoHandle,
+    diff: &git2::Diff<'_>,
+) -> Result<Option<String>> {
     for delta in diff.deltas().filter(|d| d.status() == git2::Delta::Added) {
         let file = delta.new_file();
         let Some(path) = file.path() else {
             return Err(Error::Unsupported {
-                message: "Cannot verify a recovery path.".into(),
+                message: "Cannot verify a restore path.".into(),
             });
         };
         let mut current = std::path::PathBuf::new();
@@ -88,9 +97,9 @@ pub(super) fn check_paths(
             match handle.workdir.join(&current).symlink_metadata() {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
                 Ok(m) if m.is_dir() && current != path => continue,
-                _ => return Ok((diff.deltas().len(), Some(current.display().to_string()))),
+                _ => return Ok(Some(current.display().to_string())),
             }
         }
     }
-    Ok((diff.deltas().len(), None))
+    Ok(None)
 }

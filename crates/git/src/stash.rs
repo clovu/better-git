@@ -9,7 +9,7 @@ use app_core::{
     Error, Result,
     event::EventSink,
     model::{Change, ChangeGroup, RepoHandle},
-    op::stash::SaveStash,
+    op::stash::{SaveStash, StashAction, StashRequest},
     port::GitReader,
 };
 use std::{collections::BTreeSet, path::Path};
@@ -227,4 +227,102 @@ pub(super) fn save(repo: &RepoHandle, request: &SaveStash, sink: &dyn EventSink)
         reset(repo, &deleted, None, sink)?;
     }
     Ok(())
+}
+
+fn verify_slot(git: &git2::Repository, request: &StashRequest) -> Result<()> {
+    let expected = crate::reader::commit_id_to_oid(&request.id)?;
+    let name = "refs/stash";
+    let err = |e| git_err("check stash list", e);
+    if !git.reference_has_log(name).map_err(err)?
+        || git
+            .reflog(name)
+            .map_err(err)?
+            .get(request.position)
+            .map(|row| row.id_new())
+            != Some(expected)
+    {
+        return Err(reject(
+            "The stash list changed. Reopen Stashes and select the entry again.",
+        ));
+    }
+    Ok(())
+}
+
+// Git may merge tracked changes before failing on an untracked collision.
+// Refuse this predictable partial restore before touching the worktree.
+fn check_untracked(repo: &RepoHandle, git: &git2::Repository, req: &StashRequest) -> Result<()> {
+    let err = |e| git_err("check saved untracked paths", e);
+    let commit = git
+        .find_commit(crate::reader::commit_id_to_oid(&req.id)?)
+        .map_err(err)?;
+    if commit.parent_count() < 3 {
+        return Ok(());
+    }
+    let tree = commit.parent(2).and_then(|p| p.tree()).map_err(err)?;
+    let additions = git
+        .diff_tree_to_tree(None, Some(&tree), None)
+        .map_err(err)?;
+    if let Some(path) = crate::recovery::blocked_addition(repo, &additions)? {
+        return Err(reject(&format!(
+            "Stash kept. Move this local path aside before restoring: {path}"
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn manage(
+    repo: &RepoHandle,
+    request: &StashRequest,
+    sink: &dyn EventSink,
+) -> Result<()> {
+    let git = open_repo(repo)?;
+    if request.action != StashAction::Drop {
+        let snap = Git2Reader.changes(repo)?;
+        if !snap.can_commit() || snap.base != request.base || snap.base.head.is_none() {
+            return Err(reject(
+                "Cannot apply: HEAD or index changed, or an operation is in progress. Review Changes first.",
+            ));
+        }
+        verify_slot(&git, request)?;
+        // Apply the immutable object, not a mutable stash@{n}. Restore both
+        // versions of partially staged files, even when popping the stash.
+        check_untracked(repo, &git, request)?;
+        if crate::writer::run(
+            repo,
+            &["stash", "apply", "--index", &request.id.to_hex()],
+            None,
+            sink,
+        )
+        .is_err()
+        {
+            let conflict = Git2Reader
+                .status(repo)
+                .is_ok_and(|rows| rows.iter().any(|r| r.group == ChangeGroup::Conflicted));
+            return Err(reject(if conflict {
+                "Stash kept. Resolve the conflicts in Changes before continuing."
+            } else {
+                "Stash kept. Git could not restore all files and staging. Check Changes and Git Output before retrying."
+            }));
+        }
+        if request.action == StashAction::Apply {
+            return Ok(());
+        }
+    }
+    // Never attempt a drop after a conflict or if another process moved the
+    // selector during apply. Recheck under the shared repository writer lock.
+    let drop = || {
+        verify_slot(&git, request)?;
+        crate::writer::run(
+            repo,
+            &["stash", "drop", &format!("stash@{{{}}}", request.position)],
+            None,
+            sink,
+        )
+    };
+    match (request.action, drop()) {
+        (StashAction::Pop, Err(_)) => Err(reject(
+            "Changes applied, but the stash could not be dropped. Review Stashes before retrying.",
+        )),
+        (_, result) => result,
+    }
 }

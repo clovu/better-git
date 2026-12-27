@@ -98,6 +98,7 @@ pub enum Operation {
     ToggleStage(Vec<Change>),
     StashUnstaged(String),
     SaveStash(stash::SaveStash),
+    ManageStash(stash::StashRequest),
     DiscardFiles(CommitBase, Vec<(Change, WorktreeStamp)>),
     SaveIgnore {
         original: Option<String>,

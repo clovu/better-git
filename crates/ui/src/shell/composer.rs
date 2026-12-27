@@ -373,6 +373,7 @@ pub(super) enum Write {
     Stage(Vec<Change>),
     Stash(String),
     SaveStash(app_core::op::stash::SaveStash),
+    ManageStash(app_core::op::stash::StashRequest),
     Files(
         app_core::model::CommitBase,
         Vec<(Change, app_core::model::WorktreeStamp)>,
@@ -644,7 +645,15 @@ impl BetterGitShell {
         let committing = matches!(op, Write::Commit(..));
         let push = matches!(op, Write::Commit(_, true));
         let undoing = matches!(op, Write::Undo(_));
-        let saving_stash = matches!(op, Write::Stash(_) | Write::SaveStash(_));
+        let stash_success = match &op {
+            Write::Stash(_) | Write::SaveStash(_) => Some("Changes saved to stash"),
+            Write::ManageStash(req) => Some(match req.action {
+                app_core::op::stash::StashAction::Apply => "Stash applied and kept",
+                app_core::op::stash::StashAction::Pop => "Stash popped",
+                app_core::op::stash::StashAction::Drop => "Stash dropped",
+            }),
+            _ => None,
+        };
         let unsaved = match &op {
             Write::Ignore(_, text) => Some(text.clone()),
             _ => None,
@@ -669,6 +678,7 @@ impl BetterGitShell {
                     let result = match op {
                         Write::Stage(files) => service.toggle_files(&repo, files, &tx),
                         Write::SaveStash(request) => service.save_stash(&repo, request, &tx),
+                        Write::ManageStash(req) => service.manage_stash(&repo, req, &tx),
                         Write::Stash(message) => service.stash_unstaged(&repo, message, &tx),
                         Write::Files(base, files) => service.discard_files(&repo, base, files, &tx),
                         Write::Ignore(original, text) => {
@@ -692,6 +702,7 @@ impl BetterGitShell {
                         // Keep the command and exit status in Git Output. Lead with
                         // the hook's actual diagnostic in the narrow editor.
                         let mut error = result.as_ref().err().map(|err| match err {
+                            app_core::Error::Unsupported { message } => message.clone(),
                             app_core::Error::Git { stderr, .. } if !stderr.trim().is_empty() => {
                                 stderr.trim().to_owned()
                             }
@@ -700,6 +711,7 @@ impl BetterGitShell {
                         for event in events {
                             if let RepoEvent::CommandExecuted(record) = event {
                                 if let Some(message) = &mut error
+                                    && stash_success.is_none()
                                     && !record.stdout.is_empty()
                                 {
                                     message.push('\n');
@@ -726,6 +738,9 @@ impl BetterGitShell {
                             }
                         } else {
                             s.changes.write_error = error;
+                            if stash_success.is_some() && result.is_err() {
+                                s.changes.reveal_conflict = true;
+                            }
                         }
                     });
                     if let (Err(error), Some(text)) = (&result, unsaved) {
@@ -743,10 +758,11 @@ impl BetterGitShell {
                                 .child(Textarea::new(&editor).readonly(true).h(px(280.)))
                         });
                     }
-                    if saving_stash && result.is_ok() {
+                    if let Some(message) = stash_success
+                        && result.is_ok()
+                    {
                         use gpui_kit::component::{WindowExt as _, notification::Notification};
-                        window
-                            .push_notification(Notification::success("Changes saved to stash"), cx);
+                        window.push_notification(Notification::success(message), cx);
                     }
                     if (committing || undoing) && result.is_ok() {
                         shell.start_history_load(target.clone(), window, cx);

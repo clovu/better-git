@@ -14,7 +14,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | HIST-07 | Accepted | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
 | SAFE-02 | Accepted | Find a discarded tip in a ref log after reset, preview and recover on a new branch. Cancel then confirm current branch restore. |
 | STASH-01/02 save | Accepted | Save all or selected paths in Changes including optional untracked; verify unrelated work and index. |
-| STASH-01/02 manage | Pending | Inspect saved changes; apply, pop, cancel drop, drop. Check conflicts retain stash. |
+| STASH-01/02 manage | GUI Verification | Inspect saved changes; apply, pop, cancel drop, drop. Check conflicts retain stash. |
 | STASH-03 | Pending | Branch from saved work at its original base and verify restored files. |
 | TAG-01 | Pending | List, create lightweight/annotated tags, detach, cancel deletion, delete; verify ref types. |
 | TAG-02 | Pending | Publish tags via Sync and compare local and bare remote refs. |
@@ -71,3 +71,10 @@ A separate CLI probe found reset --keep could replace an ignored file even thoug
 Native debug build in shelf.LIy3vV. Fixed a focus leak where typing a space could unstage a file behind the dialog. Relaunched, typed a multi-word message and cancelled with Escape: both versions intact. Tested empty Return, then saved only draft [1].txt via context menu and Return. Verified stash and second parent contain only this path, with edited and indexed contents respectively. Unrelated keep.txt remained MM with its original index and working contents (a temporary index prevents Git from capturing unrelated staged work).
 
 Command-clicked notes and scratch 文, switched scopes, toggled untracked and clicked Stash 2 files. Verified the third parent, tracked diff and success notification. Saved all tracked only, leaving an untracked file. Checked zero-file disabled state, then saved all including untracked. Git stash list, stash show -u -p, diff and status confirmed four entries and a clean worktree matching the empty Changes view.
+
+### STASH-01/02 · Manage saved work (GUI verification in progress)
+
+- Opened Stashes in Changes on clean and dirty fixtures. Checked the empty state, switched entries, inspected the staged and working versions of draft [1].txt, and checked a third-parent scratch 文 diff. Apply restored MM with distinct contents and kept the entry. Cancelled Drop and verified the list. An external push while the browser was open shifted all indices; Apply rejected the stale slot without writing. An untracked collision stopped the restore before the tracked file changed.
+- Reproduced a conflicting Apply after a divergent commit. Full Git stdout crowded Resolve out of Files. Kept details in Git Output and limited the inline error. Relaunched and resolved via Both; found stale conflict instructions after completion. Fixed and relaunched again in retry.vNRBFBGW. Verified the concise alert, visible Resolve, Both → Ready to apply → Apply and mark resolved, no stale warning, both lines staged, git ls-files -u empty and the original stash intact. Apply and Pop were disabled during conflicts.
+- Escape failed on the empty browser. Added explicit focus and arrow navigation, relaunched and checked Escape on the empty list and Down/Up against actual saved content. Final Pop and Drop confirmations not yet verified in the GUI.
+- Added a labeled accessibility group and fixed Escape on the Pop confirmation. After relaunch, Down → Pop → Escape returned to the same selection, with all four Git entries unchanged. The debug build passed 132 workspace tests, strict Clippy, architecture and formatting checks. The adapter tests include Pop, Drop, stale requests and conflict retention; these do not substitute for the pending GUI confirmations.

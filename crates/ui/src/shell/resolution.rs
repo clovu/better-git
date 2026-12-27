@@ -125,10 +125,20 @@ impl Render for MergeEditor {
                 "Rebasing. The left side is the target branch; the right side is your commits.",
             );
         }
-        let mut nav = h_flex().gap(px(8.)).child(format!(
-            "Conflict {} / {remaining}",
-            (self.current + 1).min(remaining)
-        ));
+        let position = if remaining == 0 {
+            if blocked {
+                "Check conflict markers"
+            } else {
+                "Ready to apply"
+            }
+            .to_owned()
+        } else {
+            format!(
+                "Conflict {} / {remaining}",
+                (self.current + 1).min(remaining)
+            )
+        };
+        let mut nav = h_flex().gap(px(8.)).child(position);
         for (id, label, forward) in [
             ("prev-conflict", "↑ Previous", false),
             ("next-conflict", "↓ Next", true),

@@ -81,9 +81,20 @@ pub(super) fn render_list(
         f.group == ChangeGroup::Conflicted
             || (f.group == ChangeGroup::Staged) != (files[0].group == ChangeGroup::Staged)
     });
+    let browse = shell.clone();
     let stash = shell.clone();
     let header = toolbar(theme)
         .child(heading(theme).flex_1().child("Files"))
+        .child(
+            button("stash-browse")
+                .label("Stashes")
+                .disabled(state.writing || state.snapshot.is_none() || state.status_error.is_some())
+                .on_click(move |_, w, cx| {
+                    if let Some(weak) = &browse {
+                        let _ = weak.update(cx, |shell, cx| shell.browse_stashes(w, cx));
+                    }
+                }),
+        )
         .child(
             icon_button("stash-save", IconName::Archive, "Stash Changes…")
                 .disabled(
@@ -147,6 +158,9 @@ pub(super) fn render_list(
     if let Some(message) = state.status_error.as_ref().or(state.write_error.as_ref()) {
         pane = pane.child(
             div()
+                .id("changes-error")
+                .max_h(px(84.))
+                .overflow_y_scroll()
                 .p(px(8.0))
                 .text_size(px(theme.typography.caption_size))
                 .text_color(to_hsla(theme.colors.status_danger))

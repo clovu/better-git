@@ -80,3 +80,118 @@ fn stash_staged_deletion_does_not_save_unrelated_work() {
     assert_eq!(f.git(&["show", ":staged"]), "unrelated\n");
     assert_eq!(f.git(&["diff", "--name-only", "HEAD", "stash"]), "old\n");
 }
+
+use app_core::{
+    op::stash::{StashAction, StashRequest},
+    port::GitReader,
+};
+impl Fixture {
+    fn stash_action(&self, position: usize, action: StashAction) -> StashRequest {
+        StashRequest {
+            position,
+            id: Git2Reader.reflog(&self.repo, "refs/stash").unwrap()[position].id,
+            base: self.service.snapshot(&self.repo).unwrap().base,
+            action,
+        }
+    }
+    fn manage(&self, req: StashRequest) -> app_core::Result<()> {
+        self.service
+            .manage_stash(&self.repo, req, &mpsc::channel().0)
+    }
+}
+
+#[test]
+fn stash_apply_pop_and_drop_bind_to_reviewed_slot() {
+    use StashAction::*;
+    let f = Fixture::new();
+    f.base_file(
+        "a", "one
+",
+    );
+    f.write(
+        "a", "indexed
+",
+    );
+    f.git(&["add", "a"]);
+    f.write(
+        "a", "working
+",
+    );
+    f.save_stash(f.save_request(&[], false)).unwrap();
+    let stale = f.stash_action(0, Drop);
+    f.write(
+        "other",
+        "untracked
+",
+    );
+    f.save_stash(f.save_request(&[], true)).unwrap();
+    for action in [Drop, Apply, Pop] {
+        assert!(
+            f.manage(StashRequest {
+                action,
+                ..stale.clone()
+            })
+            .is_err()
+        );
+    }
+    assert!(f.status().is_empty());
+    f.manage(f.stash_action(0, Apply)).unwrap();
+    assert_eq!(
+        f.read("other"),
+        "untracked
+"
+    );
+    assert_eq!(f.git(&["stash", "list"]).lines().count(), 2);
+    f.manage(f.stash_action(1, Pop)).unwrap();
+    assert_eq!(
+        f.read("a"),
+        "working
+"
+    );
+    assert_eq!(
+        f.git(&["show", ":a"]),
+        "indexed
+"
+    );
+    assert_eq!(f.git(&["stash", "list"]).lines().count(), 1);
+    f.manage(f.stash_action(0, Drop)).unwrap();
+    assert!(f.git(&["stash", "list"]).is_empty());
+}
+
+#[test]
+fn stash_pop_retains_conflicting_entry() {
+    let f = Fixture::new();
+    f.base_file(
+        "a", "one
+",
+    );
+    f.write(
+        "a", "draft
+",
+    );
+    f.save_stash(f.save_request(&[], false)).unwrap();
+    f.write(
+        "a", "other
+",
+    );
+    f.git(&["commit", "-am", "diverge"]);
+    let req = f.stash_action(0, StashAction::Pop);
+    assert!(f.manage(req.clone()).is_err());
+    assert_eq!(f.git(&["rev-parse", "stash"]).trim(), req.id.to_hex());
+    assert!(f.status().iter().any(|row| row.group == Conflicted));
+}
+
+#[test]
+fn untracked_collision_stops_before_merging_tracked_files() {
+    let f = Fixture::new();
+    f.base_file("a", "one\n");
+    f.write("a", "draft\n");
+    f.write("temporary", "saved");
+    f.save_stash(f.save_request(&[], true)).unwrap();
+    f.write("temporary", "local");
+    let err = f.manage(f.stash_action(0, StashAction::Pop)).unwrap_err();
+    assert!(err.to_string().contains("temporary"));
+    assert_eq!(f.read("a"), "one\n");
+    assert_eq!(f.read("temporary"), "local");
+    assert_eq!(f.git(&["show", "stash^3:temporary"]), "saved");
+}

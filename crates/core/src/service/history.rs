@@ -233,3 +233,38 @@ impl HistoryService {
         self.reader.diff(handle, spec)
     }
 }
+
+impl HistoryService {
+    /// A stash is a merge: the worktree and index are both relative to the
+    /// first parent, while untracked files live in a separate root commit.
+    pub fn stash_preview(
+        &self,
+        repo: &RepoHandle,
+        id: CommitId,
+        staged: bool,
+        context: u32,
+    ) -> Result<Diff> {
+        let parents = self.commit_details(repo, &id)?.summary_info.parents;
+        let [base, index, ..] = parents.as_slice() else {
+            return Err(crate::Error::Unsupported {
+                message: "Not a stash commit.".into(),
+            });
+        };
+        let read = |commit, parent| {
+            let mut spec = DiffSpec::for_commit_file(commit, parent, None);
+            spec.context_lines = context;
+            self.diff(repo, &spec)
+        };
+        if staged {
+            return read(*index, Some(*base));
+        }
+        let mut diff = read(id, Some(*base))?;
+        if let Some(untracked) = parents.get(2) {
+            let extra = read(*untracked, None)?;
+            diff.files.extend(extra.files);
+            diff.total_additions += extra.total_additions;
+            diff.total_deletions += extra.total_deletions;
+        }
+        Ok(diff)
+    }
+}

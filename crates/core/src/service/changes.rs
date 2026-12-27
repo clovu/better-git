@@ -18,6 +18,16 @@ pub struct ChangesService {
 }
 
 impl ChangesService {
+    pub fn manage_stash(
+        &self,
+        repo: &RepoHandle,
+        request: crate::op::stash::StashRequest,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::ManageStash(request), sink)
+    }
+
     pub fn new(reader: Arc<dyn GitReader>, writer: Arc<dyn GitWriter>) -> Self {
         Self { reader, writer }
     }

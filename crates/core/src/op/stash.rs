@@ -23,3 +23,20 @@ pub fn files_in_scope(
         .cloned()
         .collect()
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StashAction {
+    Apply,
+    Pop,
+    Drop,
+}
+
+/// The reflog index is a display position, not an identity. Bind it to the
+/// object the user inspected before applying or removing anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StashRequest {
+    pub position: usize,
+    pub id: crate::model::CommitId,
+    pub base: CommitBase,
+    pub action: StashAction,
+}

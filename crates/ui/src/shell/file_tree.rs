@@ -137,6 +137,12 @@ impl ChangesState {
     /// group and path, following the path alone only when it moves groups.
     pub(super) fn apply_snapshot(&mut self, snapshot: ChangesSnapshot) -> bool {
         let rows = &snapshot.rows;
+        // A stash conflict can be resolved here or by a different Git client.
+        // Retire its recovery instructions when the final conflict disappears.
+        let conflict = |row: &Change| row.group == ChangeGroup::Conflicted;
+        if self.rows().iter().any(conflict) && !rows.iter().any(conflict) {
+            self.write_error = None;
+        }
         if std::mem::take(&mut self.reveal_conflict)
             && let Some(ix) = rows
                 .iter()
