@@ -510,6 +510,12 @@ impl RepoTabSession {
         if let Some(oid) = self.head_oid {
             return format!("HEAD ({})", oid.short_hex());
         }
+        if self.loading_history {
+            return "Reading HEAD…".into();
+        }
+        if self.history_error.is_some() {
+            return "HEAD unavailable".into();
+        }
         "unborn HEAD".to_string()
     }
 

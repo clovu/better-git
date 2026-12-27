@@ -8,7 +8,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | --- | --- | --- |
 | HIST-05 | Accepted | Compare two graph selections, swap sides and check changed content against git diff. No checkout or edits. |
 | HIST-09 | Accepted | Find commits by message, author, SHA, date and path. Open results in History, test no matches and time first results on 100k commits (<1s). |
-| SEARCH-02 | GUI Verification | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
+| SEARCH-02 | Accepted | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
 | HIST-06 file | Pending | From a changed file follow renames and inspect earlier versions without checkout. |
 | HIST-06 line | Pending | Select a line and trace edits across revisions, compare with git log -L. |
 | HIST-07 | Pending | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
@@ -36,8 +36,10 @@ Native macOS debug build, isolated demo and large repositories. Fixed initial fo
 
 On a packed linear history (git rev-list --count HEAD = 100000), opening showed 60 rows in 118 ms. Searching Change number 0 returned one row in 415 ms. These are app debug timings from filter change through the next frame after rendering, including 100 ms debounce, not a CLI benchmark. Return scrolled to the last graph row and showed f9ea3db35089 and +abc, matching git log and git show. The large worktree remained clean.
 
-### SEARCH-02 · Quick Open — GUI verification incomplete
+### SEARCH-02 · Quick Open
 
 On the isolated demo, Command-P → scln → Return selected 0e7016f (+beta). vtst selected tag v-test and showed two commits. b45808b then showed the commit outside that scope. Git confirmed HEAD stayed at e96fe5a, on main with both local changes intact. In Changes, Command-K → Preserve draft M4 → Quick Open lrg → dmo preserved the demo draft, untracked selection and diff without copying the draft to large.
 
-Fast Return on dmo while opening Quick Open on 100k commits initially failed. Split worktree and repository results from background commit matching, restarted, then repeated Command-P → 160 ms → dmo → 100 ms → Return. This time demo opened on the first attempt. Subsequent native window reads failed with cgWindowNotFound, including after relaunch and in a second isolated instance. No later screenshot is counted as a pass. Recheck file, branch, tag, commit, rapid switching with a draft, cancellation, and reopening a closed recent repository on the final build before accepting. Workspace tests: 120 passed, no failures or ignored tests; not a substitute for the remaining GUI run.
+Fast Return on dmo while opening Quick Open on 100k commits initially failed. Split worktree and repository results from background commit matching, restarted, then repeated Command-P → 160 ms → dmo → 100 ms → Return. This time demo opened on the first attempt.
+
+After restoring desktop access, tested smptxt → sample.txt → Escape twice, main → four commits, vtst → two, and thln → 4ef0b77 (+gamma) outside the tag scope. Closed the large tab with Command-W and reopened via lrg. This exposed a misleading unborn HEAD during loading. Fixed the label, rebuilt and verified the title changed from Reading HEAD… to main. Repeated the rapid Return sequence from large with a blank composer back to demo, preserving Draft retained and sample.txt (+delta). Inspected both zoomed and normal windows. Both worktrees matched independent Git checks. File matching and cancellation were checked without launching an external editor.
