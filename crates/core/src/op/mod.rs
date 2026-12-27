@@ -5,6 +5,7 @@ pub mod history;
 pub mod integration;
 pub mod recovery;
 pub mod resolution;
+pub mod stash;
 pub mod sync;
 pub use branch::{BranchAction, BranchRequest};
 
@@ -96,6 +97,7 @@ pub enum Operation {
     /// Stage a worktree row or unstage an index row, never a conflict.
     ToggleStage(Vec<Change>),
     StashUnstaged(String),
+    SaveStash(stash::SaveStash),
     DiscardFiles(CommitBase, Vec<(Change, WorktreeStamp)>),
     SaveIgnore {
         original: Option<String>,

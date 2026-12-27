@@ -372,6 +372,7 @@ pub(super) fn render(
 pub(super) enum Write {
     Stage(Vec<Change>),
     Stash(String),
+    SaveStash(app_core::op::stash::SaveStash),
     Files(
         app_core::model::CommitBase,
         Vec<(Change, app_core::model::WorktreeStamp)>,
@@ -643,6 +644,7 @@ impl BetterGitShell {
         let committing = matches!(op, Write::Commit(..));
         let push = matches!(op, Write::Commit(_, true));
         let undoing = matches!(op, Write::Undo(_));
+        let saving_stash = matches!(op, Write::Stash(_) | Write::SaveStash(_));
         let unsaved = match &op {
             Write::Ignore(_, text) => Some(text.clone()),
             _ => None,
@@ -666,6 +668,7 @@ impl BetterGitShell {
                     let (tx, rx) = mpsc::channel();
                     let result = match op {
                         Write::Stage(files) => service.toggle_files(&repo, files, &tx),
+                        Write::SaveStash(request) => service.save_stash(&repo, request, &tx),
                         Write::Stash(message) => service.stash_unstaged(&repo, message, &tx),
                         Write::Files(base, files) => service.discard_files(&repo, base, files, &tx),
                         Write::Ignore(original, text) => {
@@ -739,6 +742,11 @@ impl BetterGitShell {
                                 .child(message.clone())
                                 .child(Textarea::new(&editor).readonly(true).h(px(280.)))
                         });
+                    }
+                    if saving_stash && result.is_ok() {
+                        use gpui_kit::component::{WindowExt as _, notification::Notification};
+                        window
+                            .push_notification(Notification::success("Changes saved to stash"), cx);
                     }
                     if (committing || undoing) && result.is_ok() {
                         shell.start_history_load(target.clone(), window, cx);

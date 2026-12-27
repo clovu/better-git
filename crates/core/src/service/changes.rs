@@ -185,6 +185,15 @@ impl ChangesService {
         self.writer
             .execute(repo, &Operation::ToggleStage(files), sink)
     }
+    pub fn save_stash(
+        &self,
+        repo: &RepoHandle,
+        request: crate::op::stash::SaveStash,
+        sink: &dyn EventSink,
+    ) -> Result<()> {
+        self.writer
+            .execute(repo, &Operation::SaveStash(request), sink)
+    }
     pub fn stash_unstaged(
         &self,
         repo: &RepoHandle,

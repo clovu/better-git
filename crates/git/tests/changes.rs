@@ -1273,3 +1273,6 @@ fn search_commits_across_refs_and_literal_paths() {
 }
 #[path = "changes/archaeology.rs"]
 mod archaeology;
+
+#[path = "changes/stash.rs"]
+mod stash;

@@ -81,8 +81,26 @@ pub(super) fn render_list(
         f.group == ChangeGroup::Conflicted
             || (f.group == ChangeGroup::Staged) != (files[0].group == ChangeGroup::Staged)
     });
+    let stash = shell.clone();
     let header = toolbar(theme)
         .child(heading(theme).flex_1().child("Files"))
+        .child(
+            icon_button("stash-save", IconName::Archive, "Stash Changes…")
+                .disabled(
+                    !has_git
+                        || busy
+                        || state.rows().is_empty()
+                        || !state
+                            .snapshot
+                            .as_ref()
+                            .is_some_and(|s| s.base.head.is_some() && s.can_commit()),
+                )
+                .on_click(move |_, w, cx| {
+                    if let Some(weak) = &stash {
+                        let _ = weak.update(cx, |shell, cx| shell.save_stash_dialog(false, w, cx));
+                    }
+                }),
+        )
         .child(
             icon_button(
                 "tree",

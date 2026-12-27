@@ -70,6 +70,7 @@ impl GitWriter for CliWriter {
                 return crate::integration::execute(repo, request, sink);
             }
             Operation::Branch(request) => return crate::branch::execute(repo, request, sink),
+            Operation::SaveStash(req) => return crate::stash::save(repo, req, sink),
             Operation::StashUnstaged(message) => {
                 let snap = Git2Reader.changes(repo)?;
                 if message.trim().is_empty()
@@ -240,6 +241,16 @@ pub(super) fn run(
     input: Option<&[u8]>,
     sink: &dyn EventSink,
 ) -> Result<()> {
+    run_with_index(repo, args, input, None, sink)
+}
+
+pub(super) fn run_with_index(
+    repo: &RepoHandle,
+    args: &[&str],
+    input: Option<&[u8]>,
+    index: Option<&std::path::Path>,
+    sink: &dyn EventSink,
+) -> Result<()> {
     let started_at = std::time::SystemTime::now();
     let start = Instant::now();
     let mut git = Command::new("git");
@@ -251,6 +262,9 @@ pub(super) fn run(
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .args(args);
+    if let Some(index) = index {
+        git.env("GIT_INDEX_FILE", index);
+    }
     let output = if let Some(bytes) = input {
         git.stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -280,7 +294,11 @@ pub(super) fn run(
         ),
         Err(e) => (None, String::new(), redact(&e.to_string())),
     };
-    let mut command = String::from("git");
+    let mut command = String::from(if index.is_some() {
+        "[temporary index] git"
+    } else {
+        "git"
+    });
     for arg in args {
         command.push(' ');
         let safe = redact(arg);

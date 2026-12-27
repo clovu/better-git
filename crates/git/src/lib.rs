@@ -13,6 +13,7 @@ pub mod reader;
 mod recovery;
 mod resolution;
 mod search;
+mod stash;
 mod sync;
 mod texts;
 mod transport;

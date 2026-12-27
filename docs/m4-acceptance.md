@@ -13,7 +13,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | HIST-06 line | Accepted | Select a line and trace edits across revisions, compare with git log -L. |
 | HIST-07 | Accepted | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
 | SAFE-02 | Accepted | Find a discarded tip in a ref log after reset, preview and recover on a new branch. Cancel then confirm current branch restore. |
-| STASH-01/02 save | Pending | Save all or selected paths in Changes including optional untracked; verify unrelated work and index. |
+| STASH-01/02 save | Accepted | Save all or selected paths in Changes including optional untracked; verify unrelated work and index. |
 | STASH-01/02 manage | Pending | Inspect saved changes; apply, pop, cancel drop, drop. Check conflicts retain stash. |
 | STASH-03 | Pending | Branch from saved work at its original base and verify restored files. |
 | TAG-01 | Pending | List, create lightweight/annotated tags, detach, cancel deletion, delete; verify ref types. |
@@ -65,3 +65,9 @@ Scrolling initially clipped the only attribution of a long block and sometimes l
 In a bundled throwaway fixture, reset main from 1f805a5 to ef86111. Verified only ef86111 remained in git rev-list --all. In the native app, opened History → Recovery Center, switched between HEAD, side and main reflogs, previewed the unreachable commit, and cancelled restore. Initially Cancel dismissed the whole center. Fixed this, redundant titles, the “0m ago” label and ambiguous confirmation text. Rebuilt and verified cancellation preserved the entry and typed name. Return → Create branch produced rescue-m4 at the saved SHA without changing main, the index or the checkout. The graph and sidebar refreshed. A dirty restore failed without changing the untracked draft. After moving the draft aside, confirmed a restore with 0 removed, 1 restored and 1 changed path. Checked main, the file contents, status and reflog against Git.
 
 A separate CLI probe found reset --keep could replace an ignored file even though status was clean. Added a preflight on incoming paths and a second check at execution, also guarding the existing Keep reset. Restarted with an ignored collision at local. The preview named the path, blocked restore and still allowed creating saved-tip. Confirmed the ignored content remained intact. Moved it aside, reopened the center, restored main to 9dae316 and verified the tracked file, saved ignored file and clean status. Tests cover a collision appearing after preview and unrelated ignored output. At this checkpoint all 126 workspace tests, format, architecture, strict Clippy and diff checks passed.
+
+### STASH-01/02 · Save from Changes
+
+Native debug build in shelf.LIy3vV. Fixed a focus leak where typing a space could unstage a file behind the dialog. Relaunched, typed a multi-word message and cancelled with Escape: both versions intact. Tested empty Return, then saved only draft [1].txt via context menu and Return. Verified stash and second parent contain only this path, with edited and indexed contents respectively. Unrelated keep.txt remained MM with its original index and working contents (a temporary index prevents Git from capturing unrelated staged work).
+
+Command-clicked notes and scratch 文, switched scopes, toggled untracked and clicked Stash 2 files. Verified the third parent, tracked diff and success notification. Saved all tracked only, leaving an untracked file. Checked zero-file disabled state, then saved all including untracked. Git stash list, stash show -u -p, diff and status confirmed four entries and a clean worktree matching the empty Changes view.

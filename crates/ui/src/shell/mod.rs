@@ -23,6 +23,7 @@ mod search;
 mod sidebar;
 use sidebar::render_sidebar_panel;
 pub mod session;
+mod stash;
 mod sync;
 mod tools;
 mod tree;
@@ -2170,6 +2171,10 @@ impl Render for BetterGitShell {
                 this.stage_partial(None, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleFileStaging, window, cx| {
+                use gpui_kit::component::WindowExt as _;
+                if window.has_active_dialog(cx) {
+                    return;
+                }
                 AppState::record_command_execution("changes.stage_files", cx);
                 if this.shared.workspace_mode.get() == WorkspaceMode::Changes {
                     this.toggle_stage(window, cx);

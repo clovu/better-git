@@ -33,6 +33,20 @@ impl FileMenu {
         w: &mut Window,
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
+        let owner = self.shell.clone();
+        let root = self.root.clone();
+        menu = menu.item(
+            PopupMenuItem::new("Stash Selected Files…").on_click(move |_, w, cx| {
+                let _ = owner.update(cx, |shell, cx| {
+                    if shell
+                        .active_session()
+                        .is_some_and(|s| s.read(cx).handle.workdir == root)
+                    {
+                        shell.save_stash_dialog(true, w, cx);
+                    }
+                });
+            }),
+        );
         if let Some((id, path)) = self.history.clone() {
             let owner = self.shell.clone();
             let root = self.root.clone();
