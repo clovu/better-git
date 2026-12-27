@@ -67,3 +67,32 @@ fn line_history_follows_moved_lines_at_the_selected_revision() {
         1
     );
 }
+
+#[test]
+fn blame_follows_renames_and_can_ignore_indentation() {
+    use app_core::op::history::BlameSpec;
+    let f = Fixture::new();
+    f.write("old", "alpha\nbeta\ngamma\nend");
+    f.git(&["add", "."]);
+    f.git(&["commit", "-qm", "Initial"]);
+    let path = "new [x]:文";
+    f.git(&["mv", "old", path]);
+    f.git(&["commit", "-qm", "Rename"]);
+    f.write(path, "alpha\n  beta\ngamma\nend");
+    f.git(&["commit", "-qam", "Indent"]);
+    let mut spec = BlameSpec {
+        at: Git2Reader.head_oid(&f.repo).unwrap().unwrap(),
+        path: path.into(),
+        ignore_whitespace: false,
+    };
+    f.write(path, "draft");
+    let blocks = Git2Reader.blame(&f.repo, &spec).unwrap();
+    assert_eq!(blocks.len(), 3);
+    assert_eq!(blocks[1].commit.summary, "Indent");
+    assert_eq!((blocks[2].first, blocks[2].count), (3, 2));
+    spec.ignore_whitespace = true;
+    let blocks = Git2Reader.blame(&f.repo, &spec).unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0].commit.summary, "Initial");
+    assert_eq!(blocks[0].count, 4);
+}

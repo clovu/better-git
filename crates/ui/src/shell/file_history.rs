@@ -1,12 +1,17 @@
 //! Read-only file timeline. Selection never touches the worktree or the graph
 //! until the user explicitly follows a commit.
+mod blame;
 mod line_history;
 
 use super::*;
 use app_core::op::history::FileRevision;
+use gpui_kit::component::Selectable as _;
 use gpui_kit::component::{WindowExt as _, tooltip::Tooltip};
 
+const ROW_HEIGHT: f32 = 22.;
+
 struct Timeline {
+    code_scroll: gpui_kit::UniformListScrollHandle,
     shell: WeakEntity<BetterGitShell>,
     session: Entity<RepoTabSession>,
     revisions: Vec<FileRevision>,
@@ -14,6 +19,8 @@ struct Timeline {
     lines: Vec<SharedString>,
     widest: Option<usize>,
     note: String,
+    focus: FocusHandle,
+    blame: blame::Blame,
     trace: Option<line_history::Trace>,
     preview: Option<gpui_kit::Task<()>>,
 }
@@ -56,8 +63,10 @@ impl Timeline {
             return;
         };
         self.selected = ix;
+        self.code_scroll = gpui_kit::UniformListScrollHandle::new();
         self.preview = None;
         self.lines.clear();
+        self.blame.clear();
         self.widest = None;
         cx.notify();
         if row.deleted {
@@ -87,6 +96,7 @@ impl Timeline {
                         view.widest = (0..lines.len()).max_by_key(|&ix| lines[ix].len());
                         view.lines = lines;
                         view.note.clear();
+                        view.load_blame(cx);
                     }
                     Err(e) => view.note = message(e),
                 }
@@ -144,6 +154,7 @@ impl Render for Timeline {
                 .render(&self.revisions[self.selected], &theme, w, cx)
                 .into_any_element();
         }
+        self.blame.measure(w, self.lines.len());
         let owner = cx.entity();
         let list = gpui_kit::uniform_list(
             "file-revisions",
@@ -165,21 +176,31 @@ impl Render for Timeline {
             move |range, _, cx| {
                 let view = owner.read(cx);
                 let theme = &AppState::global(cx).active_theme;
+                // A partially scrolled first row may hide the only label of a long run.
+                let offset = view.code_scroll.0.borrow().base_handle.offset().y;
+                let start = (-offset / px(ROW_HEIGHT)).ceil() as usize;
                 range
                     .map(|ix| {
+                        let gutter = view.blame.gutter(ix + 1, start + 1, theme, owner.clone());
+                        let hover_owner = owner.clone();
                         let owner = owner.clone();
                         let hover = to_hsla(theme.colors.bg_hover);
-                        h_flex()
+                        let source = h_flex()
                             .id(("history-line", ix))
                             .test_support()
                             .role(gpui_kit::Role::Button)
                             .aria_label(format!("History of line {}", ix + 1))
                             .cursor_pointer()
                             .hover(move |d| d.bg(hover))
+                            .on_hover(move |over, _, cx| {
+                                if *over {
+                                    hover_owner.update(cx, |view, cx| view.blame.leave_gutter(cx));
+                                }
+                            })
                             .on_click(move |_, _, cx| {
                                 owner.update(cx, |view, cx| view.trace_line(ix + 1, cx))
                             })
-                            .h(px(22.))
+                            .h_full()
                             .gap(px(12.))
                             .px(px(8.))
                             .child(
@@ -193,11 +214,13 @@ impl Render for Timeline {
                                     .font_family(theme.typography.mono_font_family.clone())
                                     .text_size(px(13.))
                                     .child(view.lines[ix].clone()),
-                            )
+                            );
+                        h_flex().h(px(ROW_HEIGHT)).children(gutter).child(source)
                     })
                     .collect()
             },
         )
+        .track_scroll(&self.code_scroll)
         .with_width_from_item(self.widest)
         .with_horizontal_sizing_behavior(gpui_kit::ListHorizontalSizingBehavior::Unconstrained)
         .size_full();
@@ -218,16 +241,54 @@ impl Render for Timeline {
                         .tooltip(move |w, cx| Tooltip::new(path.clone()).build(w, cx)),
                 )
                 .child(metadata(&theme).child(id.short_hex()))
+                .when(!self.lines.is_empty() || self.blame.enabled, |d| {
+                    d.child(
+                        button("file-blame")
+                            .label("Blame")
+                            .selected(self.blame.enabled)
+                            .toggled(self.blame.enabled)
+                            .when(self.blame.enabled, |b| b.primary())
+                            .on_click(cx.listener(|view, _, _, cx| {
+                                view.blame.enabled = !view.blame.enabled;
+                                view.load_blame(cx);
+                            })),
+                    )
+                    .when(self.blame.enabled, |d| {
+                        d.child(
+                            button("blame-whitespace")
+                                .label("Ignore whitespace")
+                                .selected(self.blame.ignore_whitespace)
+                                .toggled(self.blame.ignore_whitespace)
+                                .when(self.blame.ignore_whitespace, |b| b.primary())
+                                .on_click(cx.listener(|view, _, _, cx| {
+                                    view.blame.ignore_whitespace = !view.blame.ignore_whitespace;
+                                    view.load_blame(cx);
+                                })),
+                        )
+                    })
+                })
                 .child(
                     button("reveal-file-commit")
                         .label("Show in History")
                         .on_click(cx.listener(move |view, _, w, cx| view.reveal(id, w, cx))),
                 );
         }
-        let needed = (self.lines.len() * 22 + 16).max(self.revisions.len() * 50);
+        let needed = (self.lines.len() * ROW_HEIGHT as usize + 16).max(self.revisions.len() * 50);
         let height = (w.viewport_size().height - px(235.))
             .clamp(px(160.), px(needed.clamp(180, 500) as f32));
         v_flex()
+            .id("file-history-panel")
+            .test_support()
+            .role(gpui_kit::Role::Group)
+            .aria_label("File revisions")
+            .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|view, _: &gpui_kit::component::dialog::Confirm, w, cx| {
+                    if let Some(id) = view.blame.selected {
+                        view.reveal(id, w, cx);
+                    }
+                }),
+            )
             .gap(px(10.))
             .child(header)
             .child(
@@ -237,6 +298,12 @@ impl Render for Timeline {
                     .child(div().w(gpui_kit::relative(0.33)).h_full().child(list))
                     .child(
                         div()
+                            .id("historical-source")
+                            .on_hover(cx.listener(|view, over: &bool, _, cx| {
+                                if !*over {
+                                    view.blame.leave_gutter(cx);
+                                }
+                            }))
                             .flex_1()
                             .min_w_0()
                             .h_full()
@@ -250,7 +317,7 @@ impl Render for Timeline {
                     ),
             )
             .when(!self.lines.is_empty(), |d| {
-                d.child(metadata(&theme).child("Click a line to see its edit history."))
+                d.child(self.blame.footer(&theme, cx))
             })
             .into_any_element()
     }
@@ -273,6 +340,7 @@ impl BetterGitShell {
         let shell = cx.weak_entity();
         let view = cx.new(|cx| {
             let view = Timeline {
+                code_scroll: gpui_kit::UniformListScrollHandle::new(),
                 shell,
                 session,
                 revisions: Vec::new(),
@@ -280,6 +348,8 @@ impl BetterGitShell {
                 lines: Vec::new(),
                 widest: None,
                 note: "Loading file history…".into(),
+                focus: cx.focus_handle(),
+                blame: blame::Blame::default(),
                 trace: None,
                 preview: None,
             };

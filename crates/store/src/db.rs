@@ -10,6 +10,7 @@
 //!   reads (`repos`, `repo_state`, `app_state`, `command_usage`). Guaranteed
 //!   read-only by construction (`SQLITE_READONLY` on any write attempt).
 
+use app_core::op::history::{BlameBlock, BlameKey};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -56,6 +57,12 @@ impl WriteConnection {
             message: format!("database migration failed: {err}"),
         })?;
 
+        sqlx::query(
+            "DELETE FROM blame_cache WHERE last_used_at < (unixepoch() - 30 * 86400) * 1000",
+        )
+        .execute(&pool)
+        .await
+        .map_err(map_sqlx_err)?;
         Ok(Self { pool })
     }
 
@@ -445,6 +452,44 @@ impl AppStateStore for SqliteStore {
 }
 
 impl HistoryCacheStore for SqliteStore {
+    fn load_blame(&self, key: &BlameKey<'_>, now: i64) -> Result<Option<Vec<BlameBlock>>> {
+        smol::block_on(async {
+            let data: Option<Vec<u8>> = sqlx::query_scalar(
+                "UPDATE blame_cache SET last_used_at = ?1
+                 WHERE repo_id = ?2 AND path = ?3 AND rev = ?4 AND options_hash = ?5 AND blob_oid = ?6
+                 RETURNING result_blob")
+                .bind(now).bind(key.repo_id).bind(&key.spec.path).bind(key.spec.at.as_bytes())
+                .bind(i64::from(key.spec.ignore_whitespace)).bind(key.blob.as_bytes())
+                .fetch_optional(self.writer.pool()).await.map_err(map_sqlx_err)?;
+            // Old or corrupt metadata is a cache miss, not a broken file view.
+            Ok(data.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
+        })
+    }
+
+    fn save_blame(&self, key: &BlameKey<'_>, blocks: &[BlameBlock], now: i64) -> Result<()> {
+        let data = serde_json::to_vec(blocks).map_err(|e| Error::Storage {
+            message: e.to_string(),
+        })?;
+        smol::block_on(async {
+            sqlx::query(
+                "INSERT OR REPLACE INTO blame_cache
+                (repo_id, path, rev, options_hash, blob_oid, result_blob, computed_at, last_used_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            )
+            .bind(key.repo_id)
+            .bind(&key.spec.path)
+            .bind(key.spec.at.as_bytes())
+            .bind(i64::from(key.spec.ignore_whitespace))
+            .bind(key.blob.as_bytes())
+            .bind(data)
+            .bind(now)
+            .execute(self.writer.pool())
+            .await
+            .map_err(map_sqlx_err)?;
+            Ok(())
+        })
+    }
+
     fn load_cached_refs(&self, repo_id: i64) -> Result<Vec<Ref>> {
         smol::block_on(async {
             let rows = sqlx::query(
@@ -832,6 +877,43 @@ mod tests {
         };
         let repo = store.upsert_recent_repo(&handle, 100).unwrap();
         assert!(store.load_cached_refs(repo.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn blame_cache_requires_matching_blob_and_options_and_expires() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("better-git.db");
+        let store = SqliteStore::open(&path).unwrap();
+        let handle = RepoHandle {
+            workdir: dir.path().join("demo"),
+            common_dir: dir.path().join("demo/.git"),
+        };
+        let repo_id = store.upsert_recent_repo(&handle, 1_000).unwrap().id;
+        let spec = app_core::op::history::BlameSpec {
+            at: sample_oid(1),
+            path: "[example]".into(),
+            ignore_whitespace: false,
+        };
+        let mut key = BlameKey {
+            repo_id,
+            spec: &spec,
+            blob: sample_oid(2),
+        };
+        store.save_blame(&key, &[], 1_000).unwrap();
+        assert_eq!(store.load_blame(&key, 2_000).unwrap(), Some(vec![]));
+        key.blob = sample_oid(3);
+        assert!(store.load_blame(&key, 3_000).unwrap().is_none());
+        key.blob = sample_oid(2);
+        let ignore = app_core::op::history::BlameSpec {
+            ignore_whitespace: true,
+            ..spec.clone()
+        };
+        key.spec = &ignore;
+        assert!(store.load_blame(&key, 3_000).unwrap().is_none());
+        drop(store);
+        let store = SqliteStore::open(&path).unwrap();
+        key.spec = &spec;
+        assert!(store.load_blame(&key, 4_000).unwrap().is_none());
     }
 
     #[test]

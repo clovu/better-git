@@ -3,7 +3,7 @@ use crate::reader::{commit_id_to_oid, git_err, open_repo};
 use app_core::{
     Error, Result,
     model::{CommitId, DEFAULT_MAX_DIFF_FILE_BYTES, RepoHandle},
-    op::history::{FileRevision, SearchHit},
+    op::history::{BlameBlock, BlameSpec, FileRevision, SearchHit},
 };
 use std::{path::Path, process::Command};
 
@@ -97,8 +97,7 @@ fn parse_history(data: &[u8]) -> Result<Vec<FileRevision>> {
     Ok(rows)
 }
 
-pub(super) fn file_text(repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
-    let git = open_repo(repo)?;
+pub(super) fn file_oid(git: &git2::Repository, at: CommitId, path: &str) -> Result<git2::Oid> {
     let tree = git
         .find_commit(commit_id_to_oid(&at)?)
         .and_then(|c| c.tree())
@@ -106,8 +105,13 @@ pub(super) fn file_text(repo: &RepoHandle, at: CommitId, path: &str) -> Result<S
     let entry = tree
         .get_path(Path::new(path))
         .map_err(|e| git_err("find file at revision", e))?;
+    Ok(entry.id())
+}
+
+pub(super) fn file_text(repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
+    let git = open_repo(repo)?;
     let blob = git
-        .find_blob(entry.id())
+        .find_blob(file_oid(&git, at, path)?)
         .map_err(|e| git_err("read file at revision", e))?;
     if blob.size() > DEFAULT_MAX_DIFF_FILE_BYTES {
         return Err(unavailable("File exceeds the 1.5 MiB preview limit."));
@@ -169,4 +173,34 @@ pub(super) fn line_history(
             Ok(LineRevision { commit, edits })
         })
         .collect()
+}
+
+pub(super) fn blame(repo: &RepoHandle, spec: &BlameSpec) -> Result<Vec<BlameBlock>> {
+    let git = open_repo(repo)?;
+    let mut options = git2::BlameOptions::new();
+    options
+        .newest_commit(commit_id_to_oid(&spec.at)?)
+        .ignore_whitespace(spec.ignore_whitespace);
+    let hunks = git
+        .blame_file(Path::new(&spec.path), Some(&mut options))
+        .map_err(|e| git_err("blame file", e))?;
+    let mut blocks: Vec<BlameBlock> = Vec::new();
+    for hunk in hunks.iter() {
+        let id = hunk.final_commit_id();
+        if let Some(last) = blocks.last_mut()
+            && last.commit.id.as_bytes() == id.as_bytes()
+        {
+            last.count += hunk.lines_in_hunk();
+            continue;
+        }
+        let commit = git
+            .find_commit(id)
+            .map_err(|e| git_err("read blame commit", e))?;
+        blocks.push(BlameBlock {
+            first: hunk.final_start_line(),
+            count: hunk.lines_in_hunk(),
+            commit: crate::reader::commit_to_summary(&commit)?,
+        });
+    }
+    Ok(blocks)
 }

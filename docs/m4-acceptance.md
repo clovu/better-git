@@ -11,7 +11,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | SEARCH-02 | Accepted | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
 | HIST-06 file | Accepted | From a changed file follow renames and inspect earlier versions without checkout. |
 | HIST-06 line | Accepted | Select a line and trace edits across revisions, compare with git log -L. |
-| HIST-07 | Pending | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
+| HIST-07 | Accepted | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
 | SAFE-02 | Pending | Find a discarded tip in a ref log after reset, preview and recover on a new branch. Cancel then confirm current branch restore. |
 | STASH-01/02 save | Pending | Save all or selected paths in Changes including optional untracked; verify unrelated work and index. |
 | STASH-01/02 manage | Pending | Inspect saved changes; apply, pop, cancel drop, drop. Check conflicts retain stash. |
@@ -51,3 +51,11 @@ From the inspector clock and Changes → right-click → File History, followed 
 ### HIST-06 · Line history
 
 Native debug build: clicked the second line of 笔记.txt at b2d07c3 and checked the four edits (including the indent, excluding the pure rename) against git log -L. Back to File → first line showed only +alpha. Repeated on the second line at bf90af2: two edits under old [a].txt. Checked compact and zoomed layouts. Clicking 8d8d070 opened Original notes with all five added lines. Git confirmed main, clean index and the same local-only addition. Adapter tests also check shifted lines, a colon in the path and invalid line numbers.
+
+### HIST-07 · Blame
+
+From File History, toggled Blame and Ignore whitespace on 笔记.txt. The second line changed from b2d07c3 to 3223b8c, matching git blame -w. Initially Return simply dismissed the dialog. After fixing dialog action routing and toggle visibility, restarted and verified Return selected Final wording. Switching revisions showed bf90af2 under the old path. Opening line history and going back retained the revision and blame mode.
+
+On a separate 5,000-line file, the debug build recorded 14 ms cold, 39 and 40 ms on reopen after process restarts (cached=true), 70 ms cold with whitespace ignored. Measured from the blame request through the next frame after rendering. Confirmed separate SQLite entries per whitespace mode and verified blob validation and expiry in the store test. An earlier five-line run during window zoom logged 1,125 ms; subsequent five-line runs took 8–40 ms. These are individual observations, not a latency guarantee.
+
+Scrolling initially clipped the only attribution of a long block and sometimes left stale hover details. Moved the label to the first fully visible row and added a hover card below the list. Rebuilt and retested scrolling over the gutter (Pat, f78fb98 at line 228), then over code to the end (card cleared). Checked both window sizes. Line 5000 → two edits → Back to File preserved the last page. Selecting the line 4999 attribution and pressing Return opened Original list and +5000. Checked against git blame, git log -L and git status; the worktree stayed clean and the renamed fixture retained its local change.

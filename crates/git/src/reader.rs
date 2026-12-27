@@ -10,6 +10,7 @@ use app_core::model::{
     RemoteHost, RepoHandle, RulerMarkKind, StagedEntry, UndoTarget, WalkSpec, WhitespaceMode,
     compute_ruler_marks,
 };
+use app_core::op::history::{BlameBlock, BlameSpec};
 use app_core::port::GitReader;
 use app_core::{Error, Result};
 use git2::{
@@ -47,6 +48,13 @@ impl GitReader for Git2Reader {
         path: &str,
     ) -> Result<Vec<app_core::op::history::FileRevision>> {
         crate::archaeology::file_history(repo, at, path)
+    }
+    fn file_oid(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<CommitId> {
+        let git = open_repo(repo)?;
+        oid_to_commit_id(crate::archaeology::file_oid(&git, at, path)?)
+    }
+    fn blame(&self, repo: &RepoHandle, spec: &BlameSpec) -> Result<Vec<BlameBlock>> {
+        crate::archaeology::blame(repo, spec)
     }
     fn file_text(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
         crate::archaeology::file_text(repo, at, path)
@@ -1079,7 +1087,7 @@ fn other_participants(commit: &Commit<'_>, author_email: &str) -> Vec<CommitPart
     others
 }
 
-fn commit_to_summary(commit: &Commit<'_>) -> Result<CommitSummary> {
+pub(super) fn commit_to_summary(commit: &Commit<'_>) -> Result<CommitSummary> {
     let id = oid_to_commit_id(commit.id())?;
     let parents = commit
         .parent_ids()

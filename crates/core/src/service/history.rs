@@ -1,6 +1,7 @@
 //! Commit history, graph snapshot caching, commit details, and diff use cases
 //! (`docs/02-architecture.md` §5.1, `docs/04-storage-model.md` §3.5).
 
+use crate::op::history::{BlameKey, BlameResult, BlameSpec};
 use std::sync::Arc;
 
 use crate::error::Result;
@@ -63,6 +64,28 @@ impl HistoryService {
     ) -> Result<Vec<crate::op::history::FileRevision>> {
         self.reader.file_history(repo, at, path)
     }
+    /// Cache metadata only. Validate against the blob at this revision, never the worktree.
+    pub fn blame(&self, repo_id: i64, repo: &RepoHandle, spec: &BlameSpec) -> Result<BlameResult> {
+        let key = BlameKey {
+            repo_id,
+            spec,
+            blob: self.reader.file_oid(repo, spec.at, &spec.path)?,
+        };
+        let now = unix_millis_now();
+        if let Ok(Some(blocks)) = self.cache.load_blame(&key, now) {
+            return Ok(BlameResult {
+                blocks,
+                cached: true,
+            });
+        }
+        let blocks = self.reader.blame(repo, spec)?;
+        let _ = self.cache.save_blame(&key, &blocks, now);
+        Ok(BlameResult {
+            blocks,
+            cached: false,
+        })
+    }
+
     pub fn file_text(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
         self.reader.file_text(repo, at, path)
     }

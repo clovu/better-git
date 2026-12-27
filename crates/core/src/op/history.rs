@@ -72,3 +72,29 @@ pub struct LineRevision {
     /// Git tracks ranges, so one line can originate from several earlier ones.
     pub edits: Vec<String>,
 }
+
+#[derive(Debug, Clone)]
+pub struct BlameSpec {
+    pub at: CommitId,
+    pub path: String,
+    pub ignore_whitespace: bool,
+}
+
+/// One contiguous run in the final file. Lines are one-based, as in Git.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BlameBlock {
+    pub first: usize,
+    pub count: usize,
+    pub commit: crate::model::CommitSummary,
+}
+
+pub struct BlameResult {
+    pub blocks: Vec<BlameBlock>,
+    pub cached: bool,
+}
+
+pub struct BlameKey<'a> {
+    pub repo_id: i64,
+    pub spec: &'a BlameSpec,
+    pub blob: CommitId,
+}

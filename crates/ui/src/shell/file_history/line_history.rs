@@ -37,6 +37,7 @@ impl Timeline {
                 cx.notify();
             });
         });
+        self.blame.leave_gutter(cx);
         self.trace = Some(Trace {
             line,
             rows: Vec::new(),

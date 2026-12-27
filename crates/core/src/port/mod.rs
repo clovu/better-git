@@ -1,5 +1,6 @@
 //! Hexagonal ports implemented by `git` and `store`.
 
+use crate::op::history::{BlameBlock, BlameKey, BlameSpec};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -58,6 +59,8 @@ pub trait GitReader: Send + Sync {
         at: CommitId,
         path: &str,
     ) -> Result<Vec<crate::op::history::FileRevision>>;
+    fn file_oid(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<CommitId>;
+    fn blame(&self, repo: &RepoHandle, spec: &BlameSpec) -> Result<Vec<BlameBlock>>;
     fn file_text(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<String>;
     fn line_history(
         &self,
@@ -160,6 +163,8 @@ pub trait AppStateStore: Send + Sync {
 
 /// Rebuildable repository caches stored in SQLite (`0002_cache.sql`).
 pub trait HistoryCacheStore: Send + Sync {
+    fn load_blame(&self, key: &BlameKey<'_>, now: i64) -> Result<Option<Vec<BlameBlock>>>;
+    fn save_blame(&self, key: &BlameKey<'_>, blocks: &[BlameBlock], now: i64) -> Result<()>;
     fn load_cached_refs(&self, repo_id: i64) -> Result<Vec<Ref>>;
     fn save_cached_refs(&self, repo_id: i64, refs: &[Ref]) -> Result<()>;
 
