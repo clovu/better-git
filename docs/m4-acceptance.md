@@ -9,7 +9,7 @@ Pending → In Progress → GUI Verification → Fixing → GUI Verification →
 | HIST-05 | Accepted | Compare two graph selections, swap sides and check changed content against git diff. No checkout or edits. |
 | HIST-09 | Accepted | Find commits by message, author, SHA, date and path. Open results in History, test no matches and time first results on 100k commits (<1s). |
 | SEARCH-02 | Accepted | Quick Open jumps to commits and repositories as well as refs and files; check switching tabs preserves drafts. |
-| HIST-06 file | Pending | From a changed file follow renames and inspect earlier versions without checkout. |
+| HIST-06 file | Accepted | From a changed file follow renames and inspect earlier versions without checkout. |
 | HIST-06 line | Pending | Select a line and trace edits across revisions, compare with git log -L. |
 | HIST-07 | Pending | Blame 5k lines (<1s), reopen cached, ignore whitespace, navigate to originating commit. |
 | SAFE-02 | Pending | Find a discarded tip in a ref log after reset, preview and recover on a new branch. Cancel then confirm current branch restore. |
@@ -43,3 +43,7 @@ On the isolated demo, Command-P → scln → Return selected 0e7016f (+beta). vt
 Fast Return on dmo while opening Quick Open on 100k commits initially failed. Split worktree and repository results from background commit matching, restarted, then repeated Command-P → 160 ms → dmo → 100 ms → Return. This time demo opened on the first attempt.
 
 After restoring desktop access, tested smptxt → sample.txt → Escape twice, main → four commits, vtst → two, and thln → 4ef0b77 (+gamma) outside the tag scope. Closed the large tab with Command-W and reopened via lrg. This exposed a misleading unborn HEAD during loading. Fixed the label, rebuilt and verified the title changed from Reading HEAD… to main. Repeated the rapid Return sequence from large with a blank composer back to demo, preserving Draft retained and sample.txt (+delta). Inspected both zoomed and normal windows. Both worktrees matched independent Git checks. File matching and cancellation were checked without launching an external editor.
+
+### HIST-06 · File history
+
+From the inspector clock and Changes → right-click → File History, followed five versions of doc space/笔记.txt, including 66156b5 with both names, to doc space/old [a].txt at 8d8d070. Confirmed the historical text with git show and the order with git log --follow. Fixed the narrow selection area and excessive space below short files, rebuilt and checked the one-commit and five-commit views at both window sizes. Escape dismissed the preview. From Changes, selecting bf90af2 → Show in History opened the correct graph row, inspector and beta → beta revised diff. HEAD stayed at b2d07c3, the index stayed clean and the local-only sixth line was untouched. An adapter regression covers a tab, brackets, deletion and missing paths.

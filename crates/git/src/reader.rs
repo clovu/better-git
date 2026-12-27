@@ -40,6 +40,17 @@ impl GitReader for Git2Reader {
         paths.dedup();
         Ok(paths)
     }
+    fn file_history(
+        &self,
+        repo: &RepoHandle,
+        at: CommitId,
+        path: &str,
+    ) -> Result<Vec<app_core::op::history::FileRevision>> {
+        crate::archaeology::file_history(repo, at, path)
+    }
+    fn file_text(&self, repo: &RepoHandle, at: CommitId, path: &str) -> Result<String> {
+        crate::archaeology::file_text(repo, at, path)
+    }
     fn search_commits(
         &self,
         repo: &RepoHandle,

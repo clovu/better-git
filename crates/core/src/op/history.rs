@@ -56,3 +56,12 @@ pub struct SearchHit {
     pub author: String,
     pub date: String,
 }
+
+/// The path in this revision, not the current working tree name.
+#[derive(Debug, Clone)]
+pub struct FileRevision {
+    pub commit: SearchHit,
+    pub path: String,
+    pub previous_path: Option<String>,
+    pub deleted: bool,
+}

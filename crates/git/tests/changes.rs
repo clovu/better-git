@@ -1271,3 +1271,5 @@ fn search_commits_across_refs_and_literal_paths() {
     assert!(find("path:a").unwrap().is_empty());
     assert!(find("author:nobody").unwrap().is_empty());
 }
+#[path = "changes/archaeology.rs"]
+mod archaeology;

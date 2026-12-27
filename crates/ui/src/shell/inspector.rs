@@ -23,8 +23,10 @@ use crate::util::time::{format_relative_seconds, format_utc_timestamp, now_unix_
 pub type SelectFileCallback = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
 pub type SelectParentCallback = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub type JumpCommitCallback = Rc<dyn Fn(CommitId, &mut Window, &mut App)>;
+pub type FileHistoryCallback = Rc<dyn Fn(CommitId, String, &mut Window, &mut App)>;
 
 pub struct InspectorCallbacks {
+    pub on_history: FileHistoryCallback,
     pub on_select_file: SelectFileCallback,
     pub on_select_parent: SelectParentCallback,
     pub on_jump_commit: JumpCommitCallback,
@@ -111,17 +113,24 @@ pub fn render_inspector_pane(
         let selected = selected_file.as_ref() == Some(&file.path);
         let path = file.path.clone();
         let on_select = callbacks.on_select_file.clone();
-        div()
+        let history = callbacks.on_history.clone();
+        let at = details.summary_info.id;
+        let target = path.clone();
+        h_flex()
             .w_full()
             .pb(px(2.))
-            .child(render_changed_file_row(
+            .child(div().flex_1().min_w_0().child(render_changed_file_row(
                 ix - 1,
                 file,
                 selected,
                 row_height,
                 &theme,
                 move |window, cx| on_select((!selected).then(|| path.clone()), window, cx),
-            ))
+            )))
+            .child(
+                icon_button(("file-history", ix), IconName::Clock, "File History")
+                    .on_click(move |_, w, cx| history(at, target.clone(), w, cx)),
+            )
             .into_any_element()
     })
     .w_full()

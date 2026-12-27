@@ -6,6 +6,7 @@ mod changes;
 mod comparison;
 mod composer;
 pub mod diff_pane;
+mod file_history;
 mod file_menu;
 mod file_tree;
 pub mod graph_canvas;
@@ -163,7 +164,14 @@ impl Render for AreaPanel {
                     let shell_for_file = shell_weak.clone();
                     let shell_for_parent = shell_weak.clone();
                     let shell_for_jump = shell_weak.clone();
+                    let history = shell_weak.clone();
                     let callbacks = InspectorCallbacks {
+                        on_history: Rc::new(move |id, path, w, cx| {
+                            if let Some(weak) = &history {
+                                let _ = weak
+                                    .update(cx, |shell, cx| shell.file_history(id, path, w, cx));
+                            }
+                        }),
                         on_select_file: Rc::new(move |path, window, cx| {
                             if let Some(weak) = &shell_for_file {
                                 let _ = weak.update(cx, |shell, cx| {

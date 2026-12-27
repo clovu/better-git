@@ -293,6 +293,13 @@ pub(super) fn render_list(
             shell,
             root: session.handle.workdir.clone(),
             path: change.path.clone(),
+            history: session
+                .head_oid
+                .filter(|_| {
+                    group != ChangeGroup::Untracked
+                        && change.kind != app_core::model::FileChangeKind::Added
+                })
+                .map(|id| (id, change.old_path.as_ref().unwrap_or(&change.path).clone())),
         });
         let drag = FileDrag {
             root: session.handle.workdir.clone(),

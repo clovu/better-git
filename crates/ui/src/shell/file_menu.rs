@@ -9,6 +9,7 @@ pub(super) struct FileMenu {
     pub shell: WeakEntity<BetterGitShell>,
     pub root: PathBuf,
     pub path: String,
+    pub history: Option<(app_core::model::CommitId, String)>,
 }
 
 impl FileMenu {
@@ -32,6 +33,24 @@ impl FileMenu {
         w: &mut Window,
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
+        if let Some((id, path)) = self.history.clone() {
+            let owner = self.shell.clone();
+            let root = self.root.clone();
+            menu = menu
+                .item(
+                    PopupMenuItem::new("File History").on_click(move |_, w, cx| {
+                        let _ = owner.update(cx, |shell, cx| {
+                            if shell
+                                .active_session()
+                                .is_some_and(|s| s.read(cx).handle.workdir == root)
+                            {
+                                shell.file_history(id, path.clone(), w, cx);
+                            }
+                        });
+                    }),
+                )
+                .separator();
+        }
         if self.path.contains('/') {
             let target = self.clone();
             menu = menu.submenu(
