@@ -1,6 +1,7 @@
 //! Hexagonal ports implemented by `git` and `store`.
 
 use crate::op::history::{BlameBlock, BlameKey, BlameSpec};
+use crate::op::recovery::{RecoveryImpact, ReflogEntry};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -74,6 +75,13 @@ pub trait GitReader: Send + Sync {
         repo: &RepoHandle,
         query: &str,
     ) -> Result<Vec<crate::op::history::SearchHit>>;
+    fn reflog(&self, repo: &RepoHandle, name: &str) -> Result<Vec<ReflogEntry>>;
+    fn recovery_impact(
+        &self,
+        repo: &RepoHandle,
+        head: CommitId,
+        target: CommitId,
+    ) -> Result<RecoveryImpact>;
     fn compare(
         &self,
         repo: &RepoHandle,

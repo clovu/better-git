@@ -169,6 +169,17 @@ impl BetterGitShell {
             } else {
                 false
             };
+            // Keep the timeline, target and typed branch name on Cancel.
+            if !cancelled && let Integration::Revisions(revision) = &request {
+                use app_core::op::history::RevisionAction;
+                use gpui_kit::component::WindowExt as _;
+                if matches!(
+                    revision.action,
+                    RevisionAction::RecoverBranch(_) | RevisionAction::Restore(_)
+                ) {
+                    let _ = cx.update(|w, cx| w.close_dialog(cx));
+                }
+            }
             let squash = matches!(
                 request,
                 Integration::Start {

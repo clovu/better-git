@@ -21,7 +21,7 @@ pub fn now_unix_millis() -> i64 {
 /// Format a Unix timestamp in seconds as a concise relative age (e.g. `2m ago`, `3d ago`, `2025-04-12`).
 pub fn format_relative_seconds(timestamp_secs: i64, now_secs: i64) -> String {
     let delta = now_secs.saturating_sub(timestamp_secs);
-    if delta < 45 {
+    if delta < 60 {
         return "just now".to_string();
     }
     let mins = delta / 60;
@@ -88,6 +88,7 @@ mod tests {
     fn formats_relative_and_utc_dates() {
         let now = 1_744_502_400; // 2025-04-13 00:00:00 UTC
         assert_eq!(format_relative_seconds(now - 10, now), "just now");
+        assert_eq!(format_relative_seconds(now - 59, now), "just now");
         assert_eq!(format_relative_seconds(now - 180, now), "3m ago");
         assert_eq!(format_relative_seconds(now - 7_200, now), "2h ago");
         assert_eq!(format_relative_seconds(now - 172_800, now), "2d ago");

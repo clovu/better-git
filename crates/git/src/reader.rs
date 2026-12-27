@@ -11,6 +11,7 @@ use app_core::model::{
     compute_ruler_marks,
 };
 use app_core::op::history::{BlameBlock, BlameSpec};
+use app_core::op::recovery::{RecoveryImpact, ReflogEntry};
 use app_core::port::GitReader;
 use app_core::{Error, Result};
 use git2::{
@@ -74,6 +75,17 @@ impl GitReader for Git2Reader {
         query: &str,
     ) -> Result<Vec<app_core::op::history::SearchHit>> {
         crate::search::search(repo, query)
+    }
+    fn reflog(&self, repo: &RepoHandle, name: &str) -> Result<Vec<ReflogEntry>> {
+        crate::recovery::reflog(repo, name)
+    }
+    fn recovery_impact(
+        &self,
+        repo: &RepoHandle,
+        head: CommitId,
+        target: CommitId,
+    ) -> Result<RecoveryImpact> {
+        crate::recovery::impact(repo, head, target)
     }
     fn compare(
         &self,

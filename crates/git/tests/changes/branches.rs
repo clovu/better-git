@@ -283,3 +283,70 @@ fn ordered_replay_detach_and_recover() {
         .unwrap();
     assert!(f.branch_ref("recovered").is_head);
 }
+
+#[test]
+fn recover_unreachable_tip_without_switching_and_guard_branch_restore() {
+    let f = Fixture::new();
+    f.base_file("base", "initial\n");
+    f.write("new", "lost work\n");
+    f.git(&["add", "new"]);
+    f.git(&["commit", "-qm", "Lost tip"]);
+    let lost = Git2Reader.head_oid(&f.repo).unwrap().unwrap();
+    f.git(&["reset", "--keep", "HEAD~1"]);
+    let base = Git2Reader.head_oid(&f.repo).unwrap().unwrap();
+    let entries = Git2Reader.reflog(&f.repo, "HEAD").unwrap();
+    assert!(entries[0].action.starts_with("reset:"));
+    assert_eq!(entries[1].id, lost);
+    assert_eq!(entries[1].summary.as_deref(), Some("Lost tip"));
+    assert!(
+        Git2Reader
+            .reflog(&f.repo, "refs/heads/missing")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(Git2Reader.reflog(&f.repo, "../../bad").is_err());
+    let impact = Git2Reader.recovery_impact(&f.repo, base, lost).unwrap();
+    assert_eq!((impact.removed, impact.added, impact.files), (0, 1, 1));
+    f.write("base", "draft");
+    f.revisions(Action::RecoverBranch("saved".into()), vec![lost])
+        .unwrap();
+    assert_eq!(f.branch_ref("saved").target, lost);
+    assert_eq!(Git2Reader.head_oid(&f.repo).unwrap(), Some(base));
+    assert!(
+        f.revisions(Action::Restore(impact.clone()), vec![lost])
+            .is_err()
+    );
+    assert_eq!(f.read("base"), "draft");
+    f.write("base", "initial\n");
+    f.revisions(Action::Restore(impact), vec![lost]).unwrap();
+    assert_eq!(f.read("new"), "lost work\n");
+    assert_eq!(Git2Reader.head_oid(&f.repo).unwrap(), Some(lost));
+}
+
+#[test]
+fn keep_and_restore_protect_ignored_collisions_but_allow_unrelated_ignored_files() {
+    let f = Fixture::new();
+    f.base_file(".gitignore", "local\ncache\n");
+    f.write("local", "tracked");
+    f.git(&["add", "-f", "local"]);
+    f.git(&["commit", "-qm", "tracked local"]);
+    let target = Git2Reader.head_oid(&f.repo).unwrap().unwrap();
+    f.git(&["reset", "--keep", "HEAD~1"]);
+    let base = Git2Reader.head_oid(&f.repo).unwrap().unwrap();
+    let impact = Git2Reader.recovery_impact(&f.repo, base, target).unwrap();
+    f.write("local", "ignored draft");
+    let blocked = Git2Reader.recovery_impact(&f.repo, base, target).unwrap();
+    assert_eq!(blocked.blocked_path.as_deref(), Some("local"));
+    for action in [
+        Action::Restore(impact.clone()),
+        Action::Reset(ResetMode::Keep),
+    ] {
+        assert!(f.revisions(action, vec![target]).is_err());
+        assert_eq!(f.read("local"), "ignored draft");
+        assert_eq!(Git2Reader.head_oid(&f.repo).unwrap(), Some(base));
+    }
+    std::fs::rename(f.repo.workdir.join("local"), f.repo.workdir.join("cache")).unwrap();
+    f.revisions(Action::Restore(impact), vec![target]).unwrap();
+    assert_eq!(f.read("cache"), "ignored draft");
+    assert_eq!(f.read("local"), "tracked");
+}

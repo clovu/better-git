@@ -3,6 +3,7 @@
 mod branch;
 pub mod history;
 pub mod integration;
+pub mod recovery;
 pub mod resolution;
 pub mod sync;
 pub use branch::{BranchAction, BranchRequest};

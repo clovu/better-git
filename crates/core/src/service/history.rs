@@ -2,6 +2,7 @@
 //! (`docs/02-architecture.md` §5.1, `docs/04-storage-model.md` §3.5).
 
 use crate::op::history::{BlameKey, BlameResult, BlameSpec};
+use crate::op::recovery::{RecoveryImpact, ReflogEntry};
 use std::sync::Arc;
 
 use crate::error::Result;
@@ -104,6 +105,17 @@ impl HistoryService {
         query: &str,
     ) -> Result<Vec<crate::op::history::SearchHit>> {
         self.reader.search_commits(repo, query)
+    }
+    pub fn reflog(&self, repo: &RepoHandle, name: &str) -> Result<Vec<ReflogEntry>> {
+        self.reader.reflog(repo, name)
+    }
+    pub fn recovery_impact(
+        &self,
+        repo: &RepoHandle,
+        head: CommitId,
+        target: CommitId,
+    ) -> Result<RecoveryImpact> {
+        self.reader.recovery_impact(repo, head, target)
     }
     pub fn compare(
         &self,

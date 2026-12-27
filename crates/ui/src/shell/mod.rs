@@ -15,6 +15,7 @@ pub mod inspector;
 mod integration;
 mod partial;
 mod quick_open;
+mod recovery;
 mod ref_tree;
 mod resolution;
 mod revisions;
@@ -376,6 +377,7 @@ fn render_main_list_panel(
 
     let hide = session.filter.hide_remotes;
     let actions = shell_weak.clone();
+    let recovery = shell_weak.clone();
     let search = shell_weak.clone();
     let toolbar = toolbar(theme)
         .child(header_left)
@@ -386,6 +388,15 @@ fn render_main_list_panel(
                         let _ = weak.update(cx, |shell, cx| shell.search_commits(w, cx));
                     }
                 }),
+        )
+        .child(
+            crate::widgets::icon_button("recovery", IconName::Clock, "Recovery Center").on_click(
+                move |_, w, cx| {
+                    if let Some(weak) = &recovery {
+                        let _ = weak.update(cx, |shell, cx| shell.open_recovery(w, cx));
+                    }
+                },
+            ),
         )
         .child(
             button("commit-actions")

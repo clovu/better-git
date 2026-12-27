@@ -25,6 +25,19 @@ pub(super) fn confirm(r: &RevisionRequest) -> (String, String, &'static str) {
                 .into(),
         ),
         Action::Branch(name) => ("Create and switch", format!("New branch: {name}")),
+        Action::RecoverBranch(name) => (
+            "Create branch",
+            format!(
+                "Create {name} at the recorded commit. Keep the current checkout and all local changes."
+            ),
+        ),
+        Action::Restore(impact) => (
+            "Restore branch",
+            format!(
+                "Commits removed: {} · Commits restored: {} · Changed paths: {}\nUpdates the index and working files with reset --keep. Requires a clean worktree.",
+                impact.removed, impact.added, impact.files
+            ),
+        ),
         Action::Reset(mode) => ("Reset", format!("{} · {}", mode.flag(), mode.impact())),
     };
     let ids = r
@@ -36,9 +49,15 @@ pub(super) fn confirm(r: &RevisionRequest) -> (String, String, &'static str) {
     (
         format!(
             "{verb} · {}",
-            r.branch.as_deref().unwrap_or("Detached HEAD")
+            r.branch
+                .as_deref()
+                .map(|name| name.strip_prefix("refs/heads/").unwrap_or(name))
+                .unwrap_or("Detached HEAD")
         ),
-        format!("{impact}\nHEAD: {}\n{ids}", r.head.short_hex()),
+        format!(
+            "{impact}\nCurrent HEAD: {}\nTarget: {ids}",
+            r.head.short_hex()
+        ),
         verb,
     )
 }

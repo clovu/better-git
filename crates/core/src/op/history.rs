@@ -31,6 +31,8 @@ pub enum RevisionAction {
     Revert,
     Detach,
     Branch(String),
+    RecoverBranch(String),
+    Restore(super::recovery::RecoveryImpact),
     Reset(ResetMode),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]

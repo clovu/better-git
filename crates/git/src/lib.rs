@@ -10,6 +10,7 @@ mod history;
 mod integration;
 mod partial;
 pub mod reader;
+mod recovery;
 mod resolution;
 mod search;
 mod sync;

@@ -99,7 +99,32 @@ pub(super) fn execute(
             local_name(name)?,
             id,
         ]),
+        RevisionAction::RecoverBranch(name) => {
+            git(&["branch", "--no-track", "--", local_name(name)?, id])
+        }
+        RevisionAction::Restore(impact) => {
+            if request.branch.is_none() || request.head == request.ids[0] {
+                return Err(reject("Select a different commit on an attached branch."));
+            }
+            if !snapshot.rows.is_empty() {
+                return Err(Error::DirtyWorktree);
+            }
+            let current = Git2Reader.recovery_impact(handle, request.head, request.ids[0])?;
+            if let Some(path) = current.blocked_path {
+                return Err(reject(&format!("Move {path} aside before restoring.")));
+            }
+            if current != *impact {
+                return Err(reject("History changed. Review recovery again."));
+            }
+            git(&["reset", "--keep", id, "--"])
+        }
         RevisionAction::Reset(mode) => {
+            if *mode == ResetMode::Keep
+                && let (_, Some(path)) =
+                    crate::recovery::check_paths(handle, &repo, request.head, request.ids[0])?
+            {
+                return Err(reject(&format!("Move {path} aside before resetting.")));
+            }
             if *mode == ResetMode::Hard {
                 let mut opts = git2::StatusOptions::new();
                 opts.include_ignored(true).include_untracked(true);
