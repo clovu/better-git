@@ -70,6 +70,19 @@ cargo run -p app
 
 See the [M2 acceptance notes](docs/m2-acceptance.md) for the isolated commit and live-refresh checks.
 
+### Package for macOS
+
+On macOS with the Rust toolchain and Xcode command line tools installed, run
+
+```sh
+cargo xtask bundle-mac              # Release app and compressed disk image
+cargo xtask bundle-mac --app-only   # Skip disk image creation
+```
+
+The default output directory is `target/release/bundle/`. Open `Better Git.app` directly or mount `Better-Git-<version>-<arch>.dmg` and drag the app to Applications. The build targets the host architecture by default and uses the workspace version. Keep `better-git-app-icon.png` at the repository root. The packaging task converts it to a multi-resolution ICNS with macOS tools.
+
+The app uses an ad hoc signature for local testing. Public distribution still requires Developer ID signing and notarization. Better Git uses the host's Git installation.
+
 ## Why Better Git
 
 Every existing client has a visible gap. We surveyed community discussions and mainstream products; the findings are in [docs/research](docs/research/pain-points.md).

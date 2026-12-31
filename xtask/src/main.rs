@@ -39,9 +39,60 @@ fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("check-arch") => check_arch(),
-        Some(other) => bail!("unknown xtask subcommand `{other}` (expected `check-arch`)"),
-        None => bail!("missing xtask subcommand (expected `check-arch`)"),
+        Some("bundle-mac") => bundle_mac(args.collect()),
+        _ => bail!("usage: cargo xtask check-arch | bundle-mac [--app-only]"),
     }
+}
+
+fn bundle_mac(args: Vec<String>) -> Result<()> {
+    if !args.is_empty() && args != ["--app-only"] {
+        bail!("usage: cargo xtask bundle-mac [--app-only]");
+    }
+    if !cfg!(target_os = "macos") {
+        bail!("bundle-mac requires macOS");
+    }
+    let root = workspace_root();
+    // Ask Cargo for the actual executable path, including any custom target directory.
+    let build = Command::new("cargo")
+        .current_dir(&root)
+        .args([
+            "build",
+            "--locked",
+            "--release",
+            "-p",
+            "app",
+            "--bin",
+            "better-git",
+            "--message-format=json-render-diagnostics",
+        ])
+        .stderr(std::process::Stdio::inherit())
+        .output()?;
+    if !build.status.success() {
+        bail!("release build failed");
+    }
+    let mut messages =
+        serde_json::Deserializer::from_slice(&build.stdout).into_iter::<serde_json::Value>();
+    let executable = messages
+        .find_map(|message| {
+            let message = message.ok()?;
+            if message["target"]["name"] == "better-git" {
+                message["executable"].as_str().map(PathBuf::from)
+            } else {
+                None
+            }
+        })
+        .context("Cargo did not report the better-git executable")?;
+    let status = Command::new("/bin/bash")
+        .current_dir(root)
+        .arg("xtask/macos/bundle.sh")
+        .arg(executable)
+        .arg(env!("CARGO_PKG_VERSION"))
+        .args(args)
+        .status()?;
+    if !status.success() {
+        bail!("macOS packaging failed ({status})");
+    }
+    Ok(())
 }
 
 fn workspace_root() -> PathBuf {
