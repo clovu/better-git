@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-const EN_US_JSON: &str = include_str!("../../../locales/en-US.json");
+const EN_US_JSON: &str = include_str!("../../../assets/locales/en-US.json");
 
 /// Supported interface locale identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

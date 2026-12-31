@@ -278,7 +278,7 @@ Keep **Push → More** separate from ordinary submission. Push All Tags acts on 
 
 ### 5.1 Theme tokens
 
-Use semantic tokens rather than encoding hex values in views. The [token definitions](../crates/theme/src/tokens.rs) define the vocabulary. [Better Git Light](../themes/better-git-light.json) and [Better Git Dark](../themes/better-git-dark.json) define the palettes. The [GPUI adapter](../crates/ui/src/theme/mod.rs) maps them to framework controls, including the distinct primary button states.
+Use semantic tokens rather than encoding hex values in views. The [token definitions](../crates/theme/src/tokens.rs) define the vocabulary. [Better Git Light](../assets/themes/better-git-light.json) and [Better Git Dark](../assets/themes/better-git-dark.json) define the palettes. The [GPUI adapter](../crates/ui/src/theme/mod.rs) maps them to framework controls, including the distinct primary button states.
 
 | Purpose | Token families and use |
 |---|---|
@@ -450,7 +450,7 @@ Keep Git semantics in the existing services and adapters. Use the same action fo
 - Keep focus distinguishable from selection: the panel has a focused top edge, controls have their own focus treatment, and selected rows have a separate fill. Provide roles, names and selected states for custom controls.
 - The [contrast tests](../crates/theme/src/contrast.rs) check designated foreground/background pairs in both built-in themes. They are not a full accessibility audit. Verify VoiceOver, larger text and keyboard-only operation separately.
 - Respect Reduce Transparency when deciding whether to use translucent surfaces. Zoom is bounded to 80–200% and changes the window rem size; fixed pixel dimensions do not all scale with it.
-- Prefer [locale entries](../locales/en-US.json) for user-facing text. Some controls still use English literals. Test longer labels before claiming complete localization.
+- Prefer [locale entries](../assets/locales/en-US.json) for user-facing text. Some controls still use English literals. Test longer labels before claiming complete localization.
 
 ## 9. Implementation notes
 

@@ -263,7 +263,7 @@ theme/src/
 └── contrast.rs   Contrast computation, used by tests
 ```
 
-The built-in theme files live in `themes/` at the repository root. User themes live under `themes/` in the configuration directory.
+The theme crate embeds the built-in palettes from `assets/themes/`. User themes live under `themes/` in the configuration directory.
 
 ### 4.5 ui
 
@@ -417,7 +417,7 @@ Intent::Fetch
 
 ### 6.2 Interface text
 
-Interface strings are never hard-coded; they are always fetched through the translation function. The locale scope is open question Q2 in [Product requirements](01-product-requirements.md#6-open-questions).
+The core crate embeds [the English catalog](../assets/locales/en-US.json) at compile time. Use the translation function for interface strings. The locale scope is open question Q2 in [Product requirements](01-product-requirements.md#6-open-questions).
 
 ### 6.3 Testing
 
@@ -480,7 +480,7 @@ Extension points:
 |---|---|---|
 | Git engine | `GitReader`, `GitWriter` | Can be replaced by gix or another implementation |
 | Storage | Ports such as `CommitCache` | Can be replaced by another database |
-| Theme | `themes/*.json` | Users can add their own |
+| Theme | `assets/themes/*.json` | Users can add JSON files under `themes/` in the configuration directory |
 | Key bindings | `keymap.json` | Users can override the default bindings |
 | Commands | `CommandRegistry` | Every command enters the command palette automatically |
 

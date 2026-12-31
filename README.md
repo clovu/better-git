@@ -79,9 +79,15 @@ cargo xtask bundle-mac              # Release app and compressed disk image
 cargo xtask bundle-mac --app-only   # Skip disk image creation
 ```
 
-The default output directory is `target/release/bundle/`. Open `Better Git.app` directly or mount `Better-Git-<version>-<arch>.dmg` and drag the app to Applications. The build targets the host architecture by default and uses the workspace version. Keep `better-git-app-icon.png` at the repository root. The packaging task converts it to a multi-resolution ICNS with macOS tools.
+The default output directory is `target/release/bundle/`. Open `Better Git.app` directly or mount `Better-Git-<version>-<arch>.dmg` and drag the app to Applications. The build targets the host architecture by default and uses the workspace version.
 
 The app uses an ad hoc signature for local testing. Public distribution still requires Developer ID signing and notarization. Better Git uses the host's Git installation.
+
+### Project resources
+
+- `assets/themes/` and `assets/locales/` contain the built-in palettes and translation catalogs. Rust embeds them at compile time.
+- `crates/app/resources/` contains the 1024 × 1024 `app-icon.png` and the `macos/Info.plist` template. The macOS packaging task generates a multi-resolution ICNS from the PNG.
+- `design/` holds the editable artwork. After editing `app-icon.pxd`, export the PNG to `crates/app/resources/app-icon.png` and rerun the packaging task.
 
 ## Why Better Git
 

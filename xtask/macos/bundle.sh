@@ -3,6 +3,7 @@
 set -euo pipefail
 binary=$1
 version=$2
+app_resources=crates/app/resources
 out="$(dirname "$binary")/bundle"
 mkdir -p "$out"
 stage=$(mktemp -d "$out/.build.XXXXXX")
@@ -13,7 +14,7 @@ icons="$stage/AppIcon.iconset"
 mkdir -p "$app/Contents/MacOS" "$resources" "$icons"
 install -m 755 "$binary" "$app/Contents/MacOS/better-git"
 cp -X LICENSE "$resources/"
-sed "s/@VERSION@/${version%%[-+]*}/g" xtask/macos/Info.plist > "$app/Contents/Info.plist"
+sed "s/@VERSION@/${version%%[-+]*}/g" "$app_resources/macos/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
 for size in 16 32 128 256 512; do
@@ -21,7 +22,7 @@ for size in 16 32 128 256 512; do
         pixels=$((size * scale))
         suffix=''
         if [[ $scale == 2 ]]; then suffix='@2x'; fi
-        sips -s format png -z "$pixels" "$pixels" better-git-app-icon.png \
+        sips -s format png -z "$pixels" "$pixels" "$app_resources/app-icon.png" \
             --out "$icons/icon_${size}x$size$suffix.png" >/dev/null
     done
 done
