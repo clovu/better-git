@@ -10,6 +10,7 @@ use app_core::event::{CommandRecord, EventSink, RepoEvent};
 use app_core::model::{ChangeGroup, RepoHandle};
 use app_core::op::{CommitMode, Operation};
 use app_core::port::{GitReader, GitWriter};
+use app_core::shared::Shared;
 use app_core::{Error, Result};
 use regex::Regex;
 
@@ -21,19 +22,26 @@ pub struct CliWriter {
 }
 
 impl CliWriter {
-    fn repo_lock(&self, repo: &RepoHandle) -> Arc<Mutex<()>> {
-        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
-        locks.retain(|_, v| v.strong_count() != 0);
+    fn repo_lock(&self, repo: &RepoHandle) -> Shared<()> {
         let key = repo
             .common_dir
             .canonicalize()
             .unwrap_or_else(|_| repo.common_dir.clone());
-        let slot = locks.entry(key).or_default();
-        slot.upgrade().unwrap_or_else(|| {
-            let lock = Arc::new(Mutex::new(()));
-            *slot = Arc::downgrade(&lock);
-            lock
-        })
+
+        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
+
+        locks.retain(|_, weak| weak.strong_count() > 0);
+
+        let weak = locks.entry(key).or_default();
+
+        match weak.upgrade() {
+            Some(lock) => Shared::from(lock),
+            None => {
+                let lock = Shared::new(());
+                *weak = Arc::downgrade(lock.as_ref());
+                lock
+            }
+        }
     }
 }
 

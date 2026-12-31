@@ -2,11 +2,9 @@
 use crate::{
     CancellationToken,
     model::{CommitId, PullStrategy, Ref},
+    shared::Shared,
 };
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
-};
+use std::path::PathBuf;
 
 #[derive(Clone)]
 pub enum Sync {
@@ -55,7 +53,7 @@ pub struct CreateRepo {
 #[derive(Clone, Default)]
 pub struct Transfer {
     pub cancel: CancellationToken,
-    status: Arc<Mutex<String>>,
+    status: Shared<String>,
 }
 impl Transfer {
     pub fn report(&self, message: impl Into<String>) {

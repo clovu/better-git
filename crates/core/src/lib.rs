@@ -12,6 +12,7 @@ pub mod model;
 pub mod op;
 pub mod port;
 pub mod service;
+pub mod shared;
 
 pub use cancel::CancellationToken;
 pub use error::{Error, Result};
